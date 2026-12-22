@@ -10,7 +10,8 @@ Known limits (no model is involved, these are word patterns):
 - Foods we can't check ("mushroom") are only picked up in English forms such as
   "no mushroom", "without mushroom" or "allergic to mushroom", one word each.
   "mushroom nahi" is missed.
-- "peanuts make me sick" has no cue word and is missed. The profile's allergens always apply.
+- Only the wordings below are known. "Peanuts make me sick", "peanuts are bad for me" and "I hate
+  peanuts" are missed, and so is "only 300 rupees". The profile's allergens always apply.
 - "no paneer" blocks all dairy and "no crab" all shellfish. Only the user can lift that.
 - "no peanuts, chicken biryani" reads like the list "no milk, chicken", so veg only stays on
   if it was on. "no peanuts. chicken biryani" is clear.
@@ -54,6 +55,7 @@ change changes questions doubt doubts chance good great idk clue""".split())
 
 def _normalise(text: str) -> str:
     text = text.lower().replace("’", "'").replace("-", " ")
+    text = re.sub(r"\begg ?less\b", "egg free", re.sub(r"\bco?eliac\b", "gluten free", text))
     for phrase, word in PHRASES.items():
         text = re.sub(rf"\b{phrase}(s?)\b", rf"{word}\1", text)
     return re.sub(r"[ \t]+", " ", text).strip()
@@ -75,35 +77,54 @@ def _lookup(word: str) -> tuple[str, ...]:
 BEFORE_ANY = (r"\bno\b", r"\bwithout\b", r"\ball?erg(?:ic|y) (?:to|of)\b", r"\bavoid(?:ing)?\b", r"\bbina\b",
               r"\bintolerant (?:to|of)\b", r"\bnothing (?:with|containing)\b")  # fmt: skip
 # Softer wordings, only trusted for foods we know.
-BEFORE_KNOWN = (r"\b(?:can't|cannot|cant) (?:eat|have|take)\b", r"\b(?:don't|dont|do not|doesn't|does not|shouldn't|should not|must not|mustn't|never|not) "
-                r"(?:add|use|put|want|eat|like|take|have|include|contain)\b",
+NOT = (r"(?<!why )(?:can't|cannot|cant|can not|won't|wont|will not|don't|dont|do not|doesn't|doesnt|does not|"
+       r"shouldn't|shouldnt|should not|must not|mustn't|never|not|unable)")  # fmt: skip
+BEFORE_KNOWN = (rf"\b{NOT} (?:(?:ever|really|usually|normally|actually|even|please|able|want|like|to) ){{0,4}}"
+                r"(?:add|use|put|want|eat|like|take|have|include|contain|give|get|send|serve|consume|order|bring|"
+                r"tolerate|digest|handle|touch)\b",
                 r"\b(?:skip|hold|remove|exclude|minus|leave out)\b")  # fmt: skip
 # "X free", "X nahi": the food comes first.
 AFTER = (r"free\b", r"all?erg(?:y|ies|ic)\b", r"intoleran(?:t|ce)\b", r"se all?erg", r"(?:ki|ka) all?erg",
-         r"nahi+n?\b", r"mat\b", r"na (?:ho|hon|da+l\w*)\b",
+         r"(?:(?:bilkul|kabhi|bhi|to|toh|wala|wali|wale) ){0,3}(?:nahi+n?|mat)\b", r"na (?:ho|hon|da+l\w*)\b",
+         r"se (?:problem|dikkat)\b",
          r"(?:(?:is|are) )?not allowed\b", r"ke bina\b", r"(?:ke )?bagair\b")  # fmt: skip
 JOIN = r"(?:\s*(?:,|&|/|\band\b|\bor\b|\baur\b|\bya\b|\bnor\b)\s*|\s+)"
+# Between a cue and its food: "don't want [anything with] peanuts".
+LEAD = re.compile(r"(?:\s*\b(?:me|us|any|the|a|added|all|more|it|anything|something|dish|dishes|food|items?|that|which|"
+                  r"with|containing|contains?|has|have|having|made|of|from|in)\b(?=\s)){0,6}")  # fmt: skip
+# Inside a list: "no dairy [products] or eggs", "no peanuts, [also] soy".
+PADDING = re.compile(r"\s+(?:products?|items?|dishes|stuff|oil|sauce|also|either)\b")
+LIST_WORD = re.compile(r"\s*(?:(?:no|any|the|also)\s+)?([a-z_']+)")
+# A food we don't know is stepped over only in a real list, one that goes on to an "or" or "and".
+MORE_LIST = re.compile(r"(?:\s*,\s*[a-z_']+(?: [a-z_']+)?){0,8}\s*,?\s*(?:\b(?:and|or|nor|aur|ya)\b|&)")
 
 
 def _listed_after(text: str, start: int, unknown_too: bool, lookup) -> tuple[list[str], int]:
     """The foods listed right after a cue, such as "peanuts, soy and milk". Returns where it ends."""
     found: list[str] = []
-    end = start
-    filler = re.compile(r"\s*(?:(?:any|the|added|all)\s+)?([a-z_']+)")
-    match = filler.match(text, end)
+    first = True
+    end = stop = start  # stop: where we are reading, end: after the last food found
+    match = LIST_WORD.match(text, LEAD.match(text, start).end())
     while match:
         word = match.group(1)
         names = lookup(word)
         if names:
             found += names
-        elif not found and unknown_too and word not in NOT_FOOD and len(word) > 2:
-            found.append(word.removesuffix("s"))
-        else:
+        elif word in NOT_FOOD or len(word) <= 2:
             break
-        end = match.end()
-        join = re.compile(JOIN).match(text, end)
-        match = re.compile(r"(?:(?:no|any|the)\s+)?([a-z_']+)").match(text, join.end()) if join else None
-    return found, end
+        elif first and unknown_too:
+            found.append(word.removesuffix("s"))
+        elif not MORE_LIST.match(text, match.end()):
+            break
+        stop = match.end()
+        if names or first:
+            end = stop
+        first = False
+        while padding := PADDING.match(text, stop):
+            stop = padding.end()
+        join = re.compile(JOIN).match(text, stop)
+        match = LIST_WORD.match(text, join.end()) if join else None
+    return found, end if found else start
 
 
 def _listed_before(text: str, stop: int, lookup) -> tuple[list[str], int]:
@@ -159,15 +180,15 @@ def merge(old: list[str], new: list[str]) -> list[str]:
 
 NOT_MONEY = (r"(?!\d|[.,]\d)(?!\s*(?:min\b|mins\b|minute|hour|hr|sec|km|kms|star|people|person|pax|log|items?\b|"
              r"dishes|plates?|pieces?|pcs|calor|kcal|cal\b|%|am\b|pm\b|baje|degree|g\b|gm|grams?|ml\b))")  # fmt: skip
-MONEY = r"(?P<currency>₹|\brs\b\.?|\binr\b|\brupees?\b)?\s*"
+MONEY = r"(?P<currency>₹|\b(?:rs|inr)(?![a-z])\.?|\brupees?\b)?\s*"
 NUMBER = rf"(?P<number>\d+(?:,\d{{3}})*(?:\.\d+)?)(?P<k>k\b)?{NOT_MONEY}"
 CURRENCY_AFTER = r"\s*(?P<unit>₹|rs\b\.?|inr\b|rupees?\b|rupaye\b|rupay\b|/\-|bucks\b)?"
 # Times, taken out before looking for prices: "30-40 minutes", "10:30 tak", "arriving within 45".
 TIMES = (r"\b\d+\s*(?:-|–|to)\s*\d+\s*(?:min|hour|hr)\w*|\b\d{1,2}:\d{2}\b(?:\s*[ap]m\b)?(?:\s*(?:tak|se pehle)\b)?|"
-         r"\b(?:arriv|deliver|reach|com|here)\w*\s+(?:in|within|by|before)\s+\d{1,2}\b(?!\s*(?:rs|rupee|₹|k\b)|[,.]?\d)")
+         r"\b(?:arriv\w*|deliver\w*|reach\w*|come|comes|coming|here)\s+(?:in|within|by|before)\s+\d{1,2}\b(?!\s*(?:rs|rupee|₹|k\b)|[,.]?\d)")
 MAX_CAP = 1_000_000  # above this it is no limit, and the database column would overflow
 CUE_FIRST = (r"\b(?:under|below|within|less than|cheaper than|up ?to|max(?:imum)?(?: of)?|budget(?: is| of| hai)?|"
-             r"not? (?:more|above|over)(?: than)?|at most|limit(?: is| of)?|"
+             r"(?:not?|nothing) (?:more|above|over)(?: than)?|at most|limit(?: is| of)?|"
              r"(?:don't|dont|do not|shouldn't|should not|can't|cannot|must not|mustn't|not) (?:[a-z]+ ){0,3}?"
              r"(?:more than|over|above|exceed(?:ing)?|cross))\s*[:=]?\s*")  # fmt: skip
 CUE_LAST = (r"\s*(?:max(?:imum)?\b|budget\b|or (?:less|under|below)\b|(?:ke|k) (?:andar|ander|under|neeche|niche)\b|"
@@ -182,6 +203,9 @@ def price_cap(text: str) -> int | None:
         for match in re.finditer(pattern, text):
             digits = match["number"].replace(",", "")
             if len(digits) > 12:
+                continue
+            # "don't make me wait more than 45", "don't send more than 40 rotis"
+            if re.search(r"\b(?:wait|take|send|bring)\b", match.group()) and not (match["currency"] or match["unit"]):
                 continue
             number = float(digits) * (1000 if match["k"] else 1)
             if number > MAX_CAP:
@@ -206,6 +230,10 @@ REQUEST = (r"(?<!don't )(?<!dont )(?<!do not )\b(?:want|get|order|add|give|can i
            r"chahiye|mangwa\w*|khila\w*)\b")  # fmt: skip
 
 
+NEGATION = r"\b(?:no|not|never|without|unable|cannot|cant|dont|doesnt|wont|nahi+n?|mat|bina|\w+n't)\b"
+MILD = r"\b(?:not|no) (?:(?:too|very|so|that|much) )*(?:spic\w+|hot|oily|sweet)\b|\b(?:spicy|tikha) nahi\b"
+
+
 def _food_or_meat(word: str) -> tuple[str, ...]:
     return _lookup(word) or (("meat",) if re.fullmatch(MEAT + r"|nonveg", word) else ())
 
@@ -223,8 +251,11 @@ def veg_only(text: str) -> bool | None:
     _, spans = _refused(text, _food_or_meat)
     for start, end in sorted(spans, reverse=True):
         text = text[:start] + " " + text[end:]
+    # What is left asks for meat only in a part of the message that has no other "not".
+    clauses = re.split(r"[.,;!?\n]|\b(?:but|lekin|par|instead)\b", re.sub(MILD, " ", text))
+    wanted = " , ".join(clause for clause in clauses if not re.search(NEGATION, clause))
     only_asks = re.search(QUESTION, text) and not re.search(REQUEST, text)
-    if not only_asks and not re.search(r"all?erg", text) and re.search(MEAT + r"|\bnonveg\b", text):
+    if not only_asks and not re.search(r"all?erg", text) and re.search(MEAT + r"|\bnonveg\b", wanted):
         return False
     if re.search(r"\bveg(?:gie)?\b", text):
         return True

@@ -295,18 +295,22 @@ def fail_once(monkeypatch, module, name, when=lambda state: True):
     monkeypatch.setattr(module, name, broken)
 
 
-@pytest.mark.parametrize("second", [False, True])
-def test_a_yes_never_counts_for_a_card_that_was_not_shown(chat, model, db, monkeypatch, second):
+@pytest.mark.parametrize("kind", ["first", "second", "after a price yes"])
+def test_a_yes_never_counts_for_a_card_that_was_not_shown(chat, model, db, monkeypatch, kind):
     """The card was saved, but its turn never ended, so the user saw nothing."""
-    if second:
-        db(update(Dish).where(Dish.id == PLAIN).values(price=1500))
-        card = card_for(chat, model, quantity=2)
-        fail_once(monkeypatch, genie_turn, "_close")
-        unseen = chat.press(card)
-    else:
+    if kind == "first":
         model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("", ("preview_order", {})))
         fail_once(monkeypatch, genie_turn, "_close")
         unseen = chat.send("get me lunch")
+    else:
+        if kind == "second":
+            db(update(Dish).where(Dish.id == PLAIN).values(price=1500))
+            card = card_for(chat, model, quantity=2)
+        else:
+            card = card_for(chat, model, message="lunch under 40")
+        assert card["kind"] == ("order" if kind == "second" else "price_cap")
+        fail_once(monkeypatch, genie_turn, "_close")
+        unseen = chat.press(card)
     assert "confirm" not in unseen.names and unseen.errors == ["INTERNAL"]
     db(update(Conversation).values(claimed_at=utcnow() - timedelta(seconds=121)))
 
@@ -320,6 +324,7 @@ def test_an_order_is_shown_even_if_saving_right_after_it_fails(chat, model, db, 
     fail_once(monkeypatch, store, "save", when=lambda state: state.pending is None)
     turn = chat.press(card)
     assert turn.one("order")["order_id"] == db(select(Order.id)) and orders(db) == 1
+    assert "order is placed" in turn.one("error")["message"]
 
 
 # ---- what the model may not do
