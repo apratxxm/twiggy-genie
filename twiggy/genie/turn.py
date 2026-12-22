@@ -155,7 +155,7 @@ class Turn:
                 or self.seen_turn != card["turn"]
                 or (self.answer is not None and self.answer.confirmation_id != card["confirmation_id"])
             ):
-                raise TurnError("NOTHING_TO_CONFIRM", "There is nothing to confirm from that message.")
+                raise TurnError("NOTHING_TO_CONFIRM", cards.NOTHING_NEW)
             if card["kind"] == "price_cap":
                 self.state.price_cap = card["total"]
                 self.state.pending = cards.after_price_yes(card)
@@ -211,13 +211,13 @@ class Turn:
         self.state.price_cap = None
         self.state.veg_only = False
         self.record["card"] = "placed"
-        await self.save()  # recorded before anything else can fail
         eta = (card["preview"] or {}).get("eta_minutes") or 0
         order = {"order_id": order_id, "status": "PLACED", "eta_minutes": eta}
         try:
+            await self.save()
             tracked = await self.tool(tools, "track_order", {"order_id": order_id}, show_order=False)
             order = tracked.data if tracked.ok else order
-        finally:  # the order exists, so the user hears of it even if tracking failed
+        finally:  # the order exists, so the user hears of it even if that failed
             self.show_order({**order, "total": card["total"]})
         cart = await self.tool(tools, "view_cart", {}, traced=False)
         if cart.ok:
@@ -363,7 +363,7 @@ class Turn:
         elif name in SHOWS_CART:
             self.show_cart(data)
             if name == "preview_order":
-                self.state.pending = cards.from_preview(self.state.turn, data, self.state.price_cap)
+                self.state.pending = cards.from_preview(data, self.state.price_cap)
                 self.record["card"] = "shown"
                 await self.save()
         elif name in ("track_order", "cancel_order") and show_order:
@@ -506,17 +506,21 @@ def _for_model(result: Result) -> str:
     return json.dumps(trim(result.data), ensure_ascii=False)
 
 
+def _count(number: int, one: str, many: str | None = None) -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
 def _summary(name: str, result: Result) -> str:
     """One short line for the trace the user sees."""
     if not result.ok:
         return f"refused: {result.code}" if result.code else "failed"
     data = result.data
     if name == "search_restaurants":
-        return f"found {len(data['restaurants'])} restaurants"
+        return f"found {_count(len(data['restaurants']), 'restaurant')}"
     if name == "get_menu":
-        return f"menu of {data['name']}: {sum(d['allowed'] for d in data['dishes'])} dishes you can have"
+        return f"menu of {data['name']}: {_count(sum(d['allowed'] for d in data['dishes']), 'dish', 'dishes')} you can have"
     if name in SHOWS_CART:
-        return f"cart: {len(data['items'])} dishes, ₹{data['total']}"
+        return f"cart: {_count(len(data['items']), 'dish', 'dishes')}, ₹{data['total']}"
     if name == "place_order":
         return "order placed" if data["status"] == "placed" else "needs a second yes"
-    return f"order is {data['status']}"
+    return f"order is {data['status'].replace('_', ' ').lower()}"

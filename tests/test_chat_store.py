@@ -2,8 +2,11 @@
 
 import secrets
 
+from sqlalchemy import select
+
 from twiggy.errors import ServiceError
 from twiggy.genie import store
+from twiggy.models import UsageCounter
 from twiggy.services import accounts
 
 from shop import at_once, make_user, run
@@ -28,13 +31,9 @@ def test_daily_counts_hold_under_load(concurrent_sessions):
 
 def test_total_model_calls_hold_under_load(concurrent_sessions):
     def used():
-        # One higher limit until it fits tells how many were counted before (Postgres keeps them).
+        # Postgres keeps the calls counted by earlier runs today.
         with concurrent_sessions.begin() as session:
-            n = 1
-            while not accounts.count_llm_call(session, n):
-                n += 1
-            session.rollback()
-            return n - 1
+            return session.scalar(select(UsageCounter.count).where(UsageCounter.key == "llm")) or 0
 
     limit = used() + 3
     calls = at_once(*[lambda: run(concurrent_sessions, accounts.count_llm_call, limit)] * 8)

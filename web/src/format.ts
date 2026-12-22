@@ -58,3 +58,7 @@ export const isFinished = (status: string) => status === 'DELIVERED' || status =
 export const canCancel = (status: string) => status === 'PLACED' || status === 'ACCEPTED'
 
 export const clock = (date: Date) => date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+
+/** `total` comes only with a new order. Tracking and cancelling say where the order is. */
+export const orderLine = (order: { status: string; total?: number | null }) =>
+  order.total != null ? 'Order placed.' : `Order status: ${statusLabel(order.status).toLowerCase()}.`

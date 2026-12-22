@@ -179,6 +179,21 @@ def test_description_is_not_even_loaded(app):
     assert "description" not in restaurant.__dict__
 
 
+def test_dish_names_win_over_restaurant_names(client, login):
+    """A restaurant called Biryani Something also sells other dishes; they aren't what was asked for."""
+    login(city="Chennai", diet="nonveg")
+    found = search(client, query="biryani", limit=50)
+    dishes = [d["name"].lower() for r in found["restaurants"] for d in r["dishes"]]
+    assert dishes and all("biryani" in name for name in dishes) and found["notes"] == []
+
+
+def test_a_restaurant_name_match_says_so(client, login):
+    login(city="Bengaluru", diet="nonveg")
+    found = search(client, query="biryani")  # no biryani is sold there, but a restaurant has it in its name
+    assert found["restaurants"]
+    assert "No dish that fits is named 'biryani'" in found["notes"][0]
+
+
 def test_plural_query(client, login):
     login()
     assert search(client, query="dosas") == search(client, query="dosa") != {"restaurants": [], "notes": []}

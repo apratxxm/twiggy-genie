@@ -56,7 +56,9 @@ def wait_for(condition, seconds=10):
 def over(db):
     wait_for(lambda: db(select(func.count()).select_from(Message).where(Message.role == "assistant")))
     assert db(select(Conversation.claim)) is None
-    assert db(select(func.count()).select_from(Token).where(Token.kind == "genie", Token.revoked_at.is_(None))) == 0
+    # The token is revoked just after the answer is saved.
+    live = select(func.count()).select_from(Token).where(Token.kind == "genie", Token.revoked_at.is_(None))
+    wait_for(lambda: db(live) == 0)
 
 
 def test_leaving_during_a_slow_tool_keeps_its_result(server, model, db, monkeypatch):

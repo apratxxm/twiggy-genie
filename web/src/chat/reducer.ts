@@ -3,6 +3,8 @@ import type { Cart, ChatEvent, ChatMessage, ChatRequest, Confirm, ConversationVi
 export interface ChatState {
   loaded: boolean
   conversationId: string | null
+  /** The last chat this page knew, so a lost first message is not mistaken for it. */
+  previousId: string | null
   /** The seen_turn we send. Raised only on `done`, or when a GET is rendered. */
   turn: number
   messages: ChatMessage[]
@@ -23,6 +25,7 @@ export interface ChatState {
 export const initialState: ChatState = {
   loaded: false,
   conversationId: null,
+  previousId: null,
   turn: 0,
   messages: [],
   pending: null,
@@ -113,7 +116,7 @@ export function chatReducer(state: ChatState, action: Action): ChatState {
   switch (action.type) {
     case 'view': {
       const { view } = action
-      if (!view) return { ...initialState, loaded: true, cart: state.cart }
+      if (!view) return { ...initialState, loaded: true, cart: state.cart, previousId: state.previousId }
       return {
         ...state,
         loaded: true,
@@ -155,7 +158,7 @@ export function chatReducer(state: ChatState, action: Action): ChatState {
     case 'notice':
       return { ...state, notice: action.notice }
     case 'new':
-      return { ...initialState, loaded: true, cart: state.cart }
+      return { ...initialState, loaded: true, cart: state.cart, previousId: state.conversationId ?? state.previousId }
   }
 }
 
@@ -188,8 +191,8 @@ export function chatRequest(state: ChatState, out: Outgoing): ChatRequest | null
 }
 
 /** After a broken stream: did the server get what we sent? */
-export function wasReceived(view: ConversationView | null, sent: { conversationId: string | null; turn: number; text: string }) {
+export function wasReceived(view: ConversationView | null, sent: { conversationId: string | null; previousId: string | null; turn: number; text: string }) {
   if (!view) return false
   if (sent.conversationId) return view.turn > sent.turn
-  return view.messages.some((m) => m.role === 'user' && m.text === sent.text)
+  return view.conversation_id !== sent.previousId && view.messages.some((m) => m.role === 'user' && m.text === sent.text)
 }

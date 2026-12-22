@@ -127,7 +127,7 @@ export function useChat() {
       dispatch({ type: 'dropped' })
       const settled = await poll(conversationId)
       if (!settled) return
-      const sent = { conversationId: before.conversationId, turn: before.turn, text }
+      const sent = { previousId: before.previousId, turn: before.turn, text }
       if (wasReceived(settled.view, { ...sent, conversationId })) {
         dispatch({ type: 'view', view: settled.view })
       } else {

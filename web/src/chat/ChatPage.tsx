@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { avoidingLine, rupees, statusLabel } from '../format'
+import { avoidingLine, orderLine, rupees, statusLabel } from '../format'
 import { starters } from '../starters'
 import type { Profile } from '../types'
 import { useTracking } from '../useTracking'
@@ -34,7 +34,7 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
     spoken.current = chat.finished
     const last = state.messages[state.messages.length - 1]
     if (last?.role !== 'assistant') return
-    const parts = [last.text, last.confirm?.question, last.order && 'Order placed.']
+    const parts = [last.text, last.confirm?.question, last.order && orderLine(last.order)]
     const said = [...new Set(parts.filter(Boolean))].join(' ')
     setAnnouncement(said)
     if (aloud && canSpeak() && said) speak(said)
@@ -105,7 +105,7 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
             </select>
           )}
           {state.messages.length > 0 && (
-            <button type="button" className="link" disabled={state.phase !== 'idle'} onClick={chat.startNew}>
+            <button type="button" className="link" disabled={locked} onClick={chat.startNew}>
               New chat
             </button>
           )}

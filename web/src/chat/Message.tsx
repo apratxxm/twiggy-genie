@@ -1,4 +1,4 @@
-import { list, reasonText, rupees } from '../format'
+import { list, orderLine, reasonText, rupees } from '../format'
 import { Markdown } from '../markdown'
 import type { ChatMessage, Confirm, ToolCall } from '../types'
 
@@ -119,8 +119,8 @@ export function Message({ message, card, streaming }: { message: ChatMessage; ca
       {streaming && !message.text && !confirm && !order && <p className="quiet">Genie is working…</p>}
       {confirm && <Card confirm={confirm} actions={card} />}
       {order && (
-        <p className="placed">
-          Order placed. <a href="#/orders">See your orders</a>
+        <p className={order.total != null ? 'placed' : 'quiet'}>
+          {orderLine(order)} <a href="#/orders">See your orders</a>
         </p>
       )}
       {error && (

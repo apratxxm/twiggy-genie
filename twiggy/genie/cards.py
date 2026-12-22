@@ -11,6 +11,7 @@ REASONS = {
     "UNVERIFIED_ALLERGEN": "one of your allergies can't be checked",
 }
 NOT_ORDERED = "Not ordered. Your cart is still here."
+NOTHING_NEW = "There was nothing new to confirm. If a card is shown, look at it and answer again."
 QUESTION = "What would you like? A dish or cuisine, a budget, or how soon you need it."
 # Why a yes didn't order, when the fix is a fresh preview.
 STALE = {
@@ -30,9 +31,13 @@ def _question(kind: str, total: int, cap: int | None, reasons: list[str]) -> str
     return f"Place this order for ₹{total}?" + (f" Note that {why}." if why else "")
 
 
-def _card(turn: int, kind: str, confirmation_id: str, total: int, cap, reasons, preview, expires_at: str) -> dict:
+# A card's turn is the one that showed it, set when that turn ends. Until then no yes can match it.
+NOT_SHOWN = -1
+
+
+def _card(kind: str, confirmation_id: str, total: int, cap, reasons, preview, expires_at: str) -> dict:
     return {
-        "turn": turn,
+        "turn": NOT_SHOWN,
         "kind": kind,
         "question": _question(kind, total, cap, reasons),
         "confirmation_id": confirmation_id,
@@ -45,16 +50,16 @@ def _card(turn: int, kind: str, confirmation_id: str, total: int, cap, reasons, 
     }
 
 
-def from_preview(turn: int, preview: dict, cap: int | None) -> dict:
+def from_preview(preview: dict, cap: int | None) -> dict:
     kind = "price_cap" if cap is not None and preview["total"] > cap else "order"
     reasons = preview["needs_second_confirmation_reasons"]
     expires_at = preview["expires_at"].replace("Z", "+00:00")
-    return _card(turn, kind, preview["confirmation_id"], preview["total"], cap, reasons, preview, expires_at)
+    return _card(kind, preview["confirmation_id"], preview["total"], cap, reasons, preview, expires_at)
 
 
 def after_price_yes(card: dict) -> dict:
     """The user accepted the price, which becomes the cap. Now the normal card."""
-    return _card(card["turn"], "order", card["confirmation_id"], card["total"], card["total"], card["reasons"],
+    return _card("order", card["confirmation_id"], card["total"], card["total"], card["reasons"],
                  card["preview"], card["expires_at"])  # fmt: skip
 
 
@@ -63,5 +68,5 @@ def second(card: dict, result: dict) -> dict:
     preview = card["preview"] and {
         **card["preview"], "confirmation_id": result["confirmation_id"], "expires_at": expires_at
     }  # fmt: skip
-    return _card(card["turn"], "second", result["confirmation_id"], result["total"], card["cap"], result["reasons"],
+    return _card("second", result["confirmation_id"], result["total"], card["cap"], result["reasons"],
                  preview, expires_at)  # fmt: skip

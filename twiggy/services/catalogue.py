@@ -121,7 +121,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     # "dosas" should find "dosa".
     words = [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in (filters.query or "").lower().split()]
     unsafe = 0
-    found: dict[str, tuple[Restaurant, float, list[DishOut]]] = {}
+    matches: list[tuple[Restaurant, float, DishOut, bool]] = []
     for dish, restaurant in session.execute(query):
         if cuisine and restaurant.cuisine.lower() != cuisine:
             continue
@@ -135,7 +135,15 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         fields = _dish_fields(dish, km)
         if filters.max_eta_minutes is not None and fields["eta_minutes"] > filters.max_eta_minutes:
             continue
-        found.setdefault(restaurant.id, (restaurant, km, []))[2].append(DishOut(**fields))
+        matches.append((restaurant, km, DishOut(**fields), all(word in dish.name.lower() for word in words)))
+
+    # "biryani" also matches every dish of a restaurant called Biryani Express. Dishes that are
+    # biryanis win; the others are shown only when there are none, and the note says so.
+    by_dish_name = any(named for *_, named in matches)
+    found: dict[str, tuple[Restaurant, float, list[DishOut]]] = {}
+    for restaurant, km, dish_out, named in matches:
+        if named or not by_dish_name:
+            found.setdefault(restaurant.id, (restaurant, km, []))[2].append(dish_out)
 
     # Best rated restaurants first, then nearest.
     ranked = sorted(found.values(), key=lambda hit: (-hit[0].rating, hit[1], hit[0].id))[: filters.limit]
@@ -150,6 +158,8 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     notes = unverified_note(allergens)
     if not hits:
         notes.append(_nothing_found(session, user, filters, allergens, unsafe))
+    elif not by_dish_name:
+        notes.append(f"No dish that fits is named '{filters.query}'. These match by restaurant name or cuisine.")
     return SearchResults(restaurants=hits, notes=notes)
 
 

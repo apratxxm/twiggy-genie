@@ -112,7 +112,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
     ) -> SearchResults:
         """Find open restaurants and dishes in the user's city that fit their diet and allergies.
 
-        query matches words in dish, restaurant and cuisine names, such as "dosa"; use the other
+        query matches words in dish names first, then restaurant and cuisine names, such as "dosa"; use the other
         filters for the rest ("spicy" is min_spice=3). cuisine is one of South Indian,
         North Indian, Chinese, Street Food, Healthy, Seafood, Biryani, Desserts.
         max_price is per dish in rupees, spice runs 0 to 5, limit counts restaurants (1 to 50).

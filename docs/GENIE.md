@@ -72,7 +72,7 @@ Each event is `event: <type>` and one line of JSON `data`:
 
 ## Model access
 
-One client for OpenAI-compatible chat completions with streaming and tools. Two providers from the environment, `LLM_1_*` and `LLM_2_*` (BASE_URL, API_KEY, MODEL). Planned: Gemini, then Groq; Ollama locally. A 429, 5xx or timeout before any text from that call moves the rest of the turn to the second. If both fail, or one fails after text has started, the turn ends with `LLM_UNAVAILABLE`, keeping the text and the cart. With no provider configured, the same. Keys never reach the browser, logs or errors.
+One client for OpenAI-compatible chat completions with streaming and tools. Two providers from the environment, `LLM_1_*` and `LLM_2_*` (BASE_URL, API_KEY, MODEL). Planned: Gemini, then Groq; Ollama locally. Any failure (429, 5xx, timeout, a broken answer) before any text from that call moves the rest of the turn to the second. If both fail, or one fails after text has started, the turn ends with `LLM_UNAVAILABLE`, keeping the text and the cart. With no provider configured, the same. Keys never reach the browser, logs or errors.
 
 The system prompt holds the rules of tone, the local time of day, the profile (diet, allergens, city, budget) and the names of dishes in up to 5 past orders. The profile, past orders, the order for a `placing` card and whether a dish is veg come from read-only service calls, the only exceptions to "no private route". Dish and restaurant names are dataset text and are marked as data. Hinglish gets Hinglish back.
 

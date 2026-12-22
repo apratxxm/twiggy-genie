@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { orderLine } from '../src/format'
 import { lastOrder } from '../src/chat/Ticket'
 import { chatReducer, chatRequest, initialState, isCardStale, wasReceived, type Action, type ChatState } from '../src/chat/reducer'
 import type { Cart, ChatEvent, Confirm, ConversationView } from '../src/types'
@@ -70,6 +71,17 @@ describe('a turn', () => {
     const placed = run(state, event({ type: 'order', data: { order_id: 'o', status: 'PLACED', eta_minutes: 30, total: 100 } }), done)
     expect(lastOrder(placed.messages)?.preview?.items[0].name).toBe('Dosa')
     expect(placed.pending).toBeNull()
+
+    const track = (order_id: string) =>
+      run(placed, { type: 'send', text: 'track' }, start(3), event({ type: 'order', data: { order_id, status: 'PREPARING', eta_minutes: 30, total: null } }), done)
+    expect(lastOrder(track('o').messages)?.preview?.items[0].name).toBe('Dosa')
+    expect(lastOrder(track('older').messages)?.preview).toBeNull()
+  })
+
+  it('says an order was placed only when it was', () => {
+    expect(orderLine({ status: 'PLACED', total: 100 })).toBe('Order placed.')
+    expect(orderLine({ status: 'CANCELLED', total: null })).toBe('Order status: cancelled.')
+    expect(orderLine({ status: 'OUT_FOR_DELIVERY' })).toBe('Order status: out for delivery.')
   })
 })
 
@@ -122,9 +134,14 @@ describe('seen_turn', () => {
 
   it('knows whether a broken send reached the server', () => {
     const view: ConversationView = { conversation_id: 'x', turn: 1, busy: false, pending: null, messages: [] }
-    expect(wasReceived(view, { conversationId: 'x', turn: 1, text: 'a' })).toBe(false)
-    expect(wasReceived({ ...view, turn: 2 }, { conversationId: 'x', turn: 1, text: 'a' })).toBe(true)
-    expect(wasReceived(view, { conversationId: null, turn: 0, text: 'a' })).toBe(false)
+    expect(wasReceived(view, { conversationId: 'x', previousId: null, turn: 1, text: 'a' })).toBe(false)
+    expect(wasReceived({ ...view, turn: 2 }, { conversationId: 'x', previousId: null, turn: 1, text: 'a' })).toBe(true)
+    expect(wasReceived(view, { conversationId: null, previousId: null, turn: 0, text: 'a' })).toBe(false)
+    // The same words in the chat before this one are not this message.
+    const said: ConversationView = { ...view, messages: [{ turn: 1, role: 'user', text: 'a', tools: [], confirm: null, order: null }] }
+    expect(wasReceived(said, { conversationId: null, previousId: 'x', turn: 0, text: 'a' })).toBe(false)
+    expect(wasReceived(said, { conversationId: null, previousId: 'w', turn: 0, text: 'a' })).toBe(true)
+    expect(chatReducer({ ...initialState, conversationId: 'x' }, { type: 'new' }).previousId).toBe('x')
   })
 })
 

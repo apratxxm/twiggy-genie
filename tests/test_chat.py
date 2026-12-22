@@ -13,7 +13,9 @@ from sqlalchemy import func, select, update
 
 from twiggy import ask_or_act
 from twiggy.db import utcnow
+from twiggy.genie import store
 from twiggy.genie import tools as genie_tools
+from twiggy.genie import turn as genie_turn
 from twiggy.genie.events import ToolsUnavailable
 from twiggy.models import Cart, Confirmation, Conversation, Dish, Order, Restaurant, Token
 from twiggy.services import accounts
@@ -281,6 +283,45 @@ def test_a_place_order_that_never_ran_can_be_tried_again(chat, model, db, monkey
     assert chat.press(lost.one("confirm")).one("order") and orders(db) == 1
 
 
+def fail_once(monkeypatch, module, name, when=lambda state: True):
+    real = getattr(module, name)
+
+    def broken(session, state, *rest):
+        if not when(state):
+            return real(session, state, *rest)
+        monkeypatch.setattr(module, name, real)
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(module, name, broken)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_a_yes_never_counts_for_a_card_that_was_not_shown(chat, model, db, monkeypatch, second):
+    """The card was saved, but its turn never ended, so the user saw nothing."""
+    if second:
+        db(update(Dish).where(Dish.id == PLAIN).values(price=1500))
+        card = card_for(chat, model, quantity=2)
+        fail_once(monkeypatch, genie_turn, "_close")
+        unseen = chat.press(card)
+    else:
+        model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("", ("preview_order", {})))
+        fail_once(monkeypatch, genie_turn, "_close")
+        unseen = chat.send("get me lunch")
+    assert "confirm" not in unseen.names and unseen.errors == ["INTERNAL"]
+    db(update(Conversation).values(claimed_at=utcnow() - timedelta(seconds=121)))
+
+    turn = chat.send("yes")
+    assert turn.errors == ["NOTHING_TO_CONFIRM"] and orders(db) == 0
+    assert chat.press(turn.one("confirm")).one("order") and orders(db) == 1
+
+
+def test_an_order_is_shown_even_if_saving_right_after_it_fails(chat, model, db, monkeypatch):
+    card = card_for(chat, model)
+    fail_once(monkeypatch, store, "save", when=lambda state: state.pending is None)
+    turn = chat.press(card)
+    assert turn.one("order")["order_id"] == db(select(Order.id)) and orders(db) == 1
+
+
 # ---- what the model may not do
 
 
@@ -340,6 +381,30 @@ def test_allergens_are_attached_and_saved_to_the_cart(chat, model, db):
     chat.use()
     assert chat.client.delete("/api/cart/allergens").status_code == 200
     assert db(select(Conversation.avoid_allergens)) == []
+
+
+def test_the_model_cannot_shorten_the_allergens(chat, model):
+    model.then(
+        say("", ("search_restaurants", {"avoid_allergens": ["soy"]})),
+        say("", ("add_to_cart", {"dish_id": PLAIN})),
+        say("", ("preview_order", {"avoid_allergens": []})),
+    )
+    calls = chat.send("lunch, no shellfish and no fish").all("tool_start")
+    assert [c["name"] for c in calls] == ["search_restaurants", "add_to_cart", "preview_order"]
+    assert all({"shellfish", "fish"} <= set(c["arguments"]["avoid_allergens"]) for c in calls)
+    assert "soy" in calls[0]["arguments"]["avoid_allergens"]
+
+
+def test_veg_only_refuses_more_of_a_meat_dish_and_ends_with_the_order(chat, model, db):
+    meat = db(select(Dish.id).where(Dish.veg_type == "nonveg").limit(1))
+    chat.use()
+    assert chat.client.post("/api/cart/items", json={"dish_id": meat}).status_code == 200
+    model.then(say("", ("update_cart_item", {"dish_id": meat, "quantity": 2})), say("Not that one."))
+    assert chat.send("veg only, make it two").one("tool_end")["error_code"] == "DIET_BLOCKED"
+
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN, "replace_cart": True})), say("", ("preview_order", {})))
+    assert chat.press(chat.send("then lunch").one("confirm")).one("order")
+    assert db(select(Conversation.veg_only)) is False
 
 
 def test_veg_only(chat, model, db):

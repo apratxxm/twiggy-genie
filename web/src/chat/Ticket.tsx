@@ -16,8 +16,11 @@ export function lastOrder(messages: ChatMessage[]): Placed | null {
   for (const m of messages) {
     if (m.confirm?.preview) preview = m.confirm.preview
     if (m.order) {
-      const total = m.order.total
-      found = { order: m.order, preview: preview && (total == null || total === preview.total) ? preview : null }
+      // A new order carries its total and follows its card. Tracking or cancelling keeps the dishes only of the same order.
+      const { order_id, total } = m.order
+      const last = found as Placed | null
+      const dishes = total == null ? (last?.order.order_id === order_id ? last.preview : null) : preview
+      found = { order: m.order, preview: dishes && (total == null || total === dishes.total) ? dishes : null }
     }
   }
   return found
