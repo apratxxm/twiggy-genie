@@ -343,12 +343,13 @@ legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 16px;
+  column-gap: 12px;
   min-height: 52px;
   padding-top: 8px;
 }
 .chat-tools select {
   width: auto;
+  padding-inline: 6px;
 }
 .chat-tools > button {
   margin-left: auto;
