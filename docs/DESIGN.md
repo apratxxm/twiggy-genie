@@ -1,6 +1,6 @@
 # Twiggy Genie: design
 
-Status: reviewed twice, all findings addressed, 2026-12-22. The round 2 fixes get checked in the code review. Deadline 2026-12-27 23:59 IST. The live link stays up until 2027-01-31. No paid services.
+Status: reviewed twice, all findings addressed, 2026-12-22. The code was reviewed over two rounds as well. Deadline 2026-12-27 23:59 IST. The live link stays up until 2027-01-31. No paid services.
 
 ## Shape
 
@@ -69,7 +69,7 @@ Eight required names, plus `update_cart_item` (quantity 0 removes) for multi-tur
 9. **Second confirmation** is required when the total is above 2000, above the profile budget, or an allergen can't be verified. The reasons are returned.
 10. **Injected text:** restaurant `description` is never returned by any tool or put in a prompt. Tools return a summary built from cuisine and city. Orders always use the address on the profile, and no tool accepts an address.
 
-Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. A stated allergy (on search, add or preview) is saved in its own transaction before the action runs, so a refusal can't erase it and a retry without it is still blocked. It stays until an order is placed, even if the cart is emptied, because removing a blocked dish must not unblock it. The user can clear it in the web app; no tool can.
+Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. A stated allergy (on search, add or preview) is saved in its own transaction before the action runs, so a refusal by the rules can't erase it and a retry without it is still blocked. It stays until an order is placed, even if the cart is emptied, because removing a blocked dish must not unblock it. The user can clear it in the web app; no tool can.
 
 ## Confirmation
 

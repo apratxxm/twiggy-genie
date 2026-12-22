@@ -174,3 +174,12 @@ def test_login_and_signup_limits_per_ip(client, monkeypatch):
     assert [post("/api/signup", f"s{n}@example.com") for n in range(2)] == [201, 429]
     assert [post("/api/login", "s0@example.com") for _ in range(5)] == [200] * 5  # right passwords don't count
     assert [post("/api/login", f"x{n}@example.com") for n in range(4)] == [401, 401, 401, 429]
+
+
+def test_nul_characters_are_refused(client):
+    """Postgres can't store them, so they would be a crash there."""
+    bad = {"email": "a\x00b@example.com", "password": PASSWORD}
+    assert client.post("/api/signup", json=bad).status_code == 422
+    assert client.post("/api/signup", json={**bad, "email": "ab@example.com"}).status_code == 201
+    assert client.patch("/api/profile", json={"address": "1 Test\x00Road"}).status_code == 422
+    assert client.patch("/api/profile", json={"address": "Flat 2\n1 Test Road"}).status_code == 200

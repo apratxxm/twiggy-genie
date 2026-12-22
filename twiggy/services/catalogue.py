@@ -71,14 +71,21 @@ def blocked(dish: Dish, restaurant: Restaurant, diet: str, allergens: rules.Alle
     return rules.blocked_reason(row, restaurant.cuisine, diet, allergens)
 
 
-def _nothing_found(session, filters: SearchFilters) -> str:
-    """What to change, so that an assistant doesn't have to guess."""
+def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules.Allergens, unsafe: int) -> str:
+    """Why, and what to change, so that an assistant doesn't have to guess. `unsafe` counts
+    the dishes that matched but that this user can't have."""
+    if unsafe:
+        avoiding = ", ".join(sorted(allergens.known | allergens.unverified)) or "nothing"
+        return (
+            f"{unsafe} dishes matched, but none fit this user (diet: {user.diet}, avoiding: {avoiding}). "
+            "Tell them, and offer something else. Rewording the search won't help."
+        )
     cuisines = sorted(session.scalars(select(Restaurant.cuisine).distinct()))
     if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
         return f"No such cuisine. Use one of: {', '.join(cuisines)}."
     used = filters.model_dump(exclude_defaults=True, exclude={"limit", "avoid_allergens"})
     if not used:
-        return "Nothing in this city fits the user's diet and allergies."
+        return "No restaurant in this city is open."
     note = f"Nothing matched all of: {', '.join(used)}. Tell the user, or relax one of them."
     if filters.query:
         note += " query matches names only, so try one word like 'dosa', and use min_spice or max_price for the rest."
@@ -113,6 +120,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     cuisine = (filters.cuisine or "").strip().lower()
     # "dosas" should find "dosa".
     words = [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in (filters.query or "").lower().split()]
+    unsafe = 0
     found: dict[str, tuple[Restaurant, float, list[DishOut]]] = {}
     for dish, restaurant in session.execute(query):
         if cuisine and restaurant.cuisine.lower() != cuisine:
@@ -121,6 +129,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         if not all(word in text for word in words):
             continue
         if blocked(dish, restaurant, user.diet, allergens):
+            unsafe += 1
             continue
         km = distance_km(point, (restaurant.lat, restaurant.lng))
         fields = _dish_fields(dish, km)
@@ -140,7 +149,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     ]
     notes = unverified_note(allergens)
     if not hits:
-        notes.append(_nothing_found(session, filters))
+        notes.append(_nothing_found(session, user, filters, allergens, unsafe))
     return SearchResults(restaurants=hits, notes=notes)
 
 

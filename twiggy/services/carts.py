@@ -11,7 +11,7 @@ from twiggy.schemas import CartLine, CartOut
 from twiggy.services import catalogue
 
 MAX_QUANTITY = 20
-MAX_ALLERGENS = 40
+MAX_UNVERIFIED = 40
 
 
 def lock_cart(session, user_id: int) -> Cart:
@@ -39,8 +39,9 @@ def merge_allergens(cart: Cart, extra: list[str]) -> None:
     """Add allergens to avoid to the cart. They stay until an order is placed or the user clears them."""
     allergens = rules.normalise_allergens([*cart.avoid_allergens, *extra])
     merged = sorted(allergens.known | allergens.unverified)
-    if len(merged) > MAX_ALLERGENS:
-        raise ServiceError("TOO_MANY_ALLERGENS", f"A cart can remember {MAX_ALLERGENS} allergens at most.")
+    # Only names we can't check are limited. One we can check must never be turned away.
+    if len(allergens.unverified) > MAX_UNVERIFIED:
+        raise ServiceError("TOO_MANY_ALLERGENS", f"A cart can remember {MAX_UNVERIFIED} unknown allergens at most.")
     if merged != cart.avoid_allergens:
         cart.avoid_allergens = merged
         cart.version += 1
@@ -91,7 +92,7 @@ def _dish_refusal(session, user: User, dish: Dish, restaurant: Restaurant) -> Se
         return None
     if reason == "ALLERGEN_BLOCKED":
         avoiding = ", ".join(sorted(allergens.known | allergens.unverified))
-        why = f"isn't safe for this user, who avoids: {avoiding}"
+        why = f"isn't safe for this user, who avoids: {avoiding} (only they can change that, in the web app)"
     else:
         why = f"doesn't fit this user's diet ({user.diet})"
     return ServiceError(reason, f"{dish.name} {why}. get_menu shows which dishes are allowed.", 409)

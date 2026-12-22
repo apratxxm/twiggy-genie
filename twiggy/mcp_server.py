@@ -32,15 +32,16 @@ MCP_TOKEN_KINDS = ("mcp", "eval", "genie")
 
 # Hints for the client, which may ask the user before some tools. Nothing here relies on them.
 READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
-EDITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
-COMMITS = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+ADDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 INSTRUCTIONS = """\
 Order food for the signed-in user. The usual path: search_restaurants, get_menu if they want \
 more choice, add_to_cart, preview_order, show them the preview, wait for their yes, place_order.
 Their diet, allergies, budget and address come from their profile. If they mention another \
-allergy, pass it in avoid_allergens; it is remembered until an order is placed.
-A refusal starts with a code and says why. Tell the user and offer something else; repeating \
+allergy, pass it in avoid_allergens; it is remembered until an order is placed, so say it \
+again for the next one. Only the user can take one back, in the web app.
+A refusal has a code and says why. Tell the user and offer something else; repeating \
 the same call won't change it."""
 
 
@@ -95,7 +96,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         ),
     )
 
-    @mcp.tool(annotations=EDITS)
+    @mcp.tool(annotations=ADDS)
     @tool_errors
     def search_restaurants(
         query: str | None = None,
@@ -117,6 +118,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         max_price is per dish in rupees, spice runs 0 to 5, limit counts restaurants (1 to 50).
         Allergies in avoid_allergens are remembered for the menu, cart and order too.
         """
+        carts.remember_allergens(sessions, current_user_id(), avoid_allergens)  # even if the rest is invalid
         try:
             filters = SearchFilters(
                 query=query,
@@ -133,7 +135,6 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         except ValidationError as error:
             fields = ", ".join(str(e["loc"][0]) for e in error.errors())
             raise ServiceError("INVALID_ARGUMENT", f"Out of range: {fields}.") from None
-        carts.remember_allergens(sessions, current_user_id(), avoid_allergens)
         with sessions.begin() as session:
             return catalogue.search(session, current_user_id(), filters)
 
@@ -144,7 +145,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         with sessions.begin() as session:
             return catalogue.get_menu(session, current_user_id(), restaurant_id)
 
-    @mcp.tool(annotations=EDITS)
+    @mcp.tool(annotations=CHANGES)
     @tool_errors
     def add_to_cart(
         dish_id: Id,
@@ -161,7 +162,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         with sessions.begin() as session:
             return carts.add(session, current_user_id(), dish_id, quantity, avoid_allergens or [], replace_cart)
 
-    @mcp.tool(annotations=EDITS)
+    @mcp.tool(annotations=CHANGES)
     @tool_errors
     def update_cart_item(dish_id: Id, quantity: int) -> CartOut:
         """Set the quantity of a dish already in the cart, 0 to 20. 0 removes it."""
@@ -175,7 +176,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         with sessions.begin() as session:
             return carts.view(session, current_user_id())
 
-    @mcp.tool(annotations=EDITS)
+    @mcp.tool(annotations=ADDS)
     @tool_errors
     def preview_order(avoid_allergens: AllergenList | None = None) -> Preview:
         """Required before ordering. Returns a confirmation_id valid for 10 minutes.
@@ -188,7 +189,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         with sessions.begin() as session:
             return confirm.preview_order(session, current_user_id(), avoid_allergens or [])
 
-    @mcp.tool(annotations=COMMITS)
+    @mcp.tool(annotations=CHANGES)
     @tool_errors
     def place_order(confirmation_id: Id) -> PlaceResult:
         """Place a previewed order. Call only after the user has said yes to that preview.
@@ -206,7 +207,7 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         with sessions.begin() as session:
             return orders.track(session, current_user_id(), order_id, settings.order_thresholds)
 
-    @mcp.tool(annotations=COMMITS)
+    @mcp.tool(annotations=CHANGES)
     @tool_errors
     def cancel_order(order_id: Id) -> OrderStatus:
         """Cancel an order. Only possible before the restaurant starts preparing it."""

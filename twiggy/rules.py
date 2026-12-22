@@ -10,18 +10,18 @@ TRACKED = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "she
 # What people say -> what we block. "fish" is ours: the dataset does not track it.
 ALIASES: dict[str, set[str]] = {
     "fish": {"fish"},
-    "seafood": {"fish", "shellfish"},
+    "seafood": {"fish", "shellfish"}, "sea food": {"fish", "shellfish"},
     "prawn": {"shellfish"}, "shrimp": {"shellfish"}, "crab": {"shellfish"}, "lobster": {"shellfish"},
     "nut": {"peanut", "tree_nut"},
     "groundnut": {"peanut"},
-    "tree nut": {"tree_nut"},
+    "tree nut": {"tree_nut"}, "treenut": {"tree_nut"},
     "cashew": {"tree_nut"}, "almond": {"tree_nut"}, "walnut": {"tree_nut"}, "pistachio": {"tree_nut"},
     "cashew nut": {"tree_nut"}, "hazelnut": {"tree_nut"}, "pecan": {"tree_nut"},
     "milk": {"dairy"}, "lactose": {"dairy"}, "paneer": {"dairy"}, "cheese": {"dairy"}, "butter": {"dairy"},
     "curd": {"dairy"}, "ghee": {"dairy"}, "cream": {"dairy"}, "yogurt": {"dairy"}, "yoghurt": {"dairy"},
     "dairy product": {"dairy"}, "milk product": {"dairy"},
     "wheat": {"gluten"}, "maida": {"gluten"}, "atta": {"gluten"}, "rava": {"gluten"}, "sooji": {"gluten"},
-    "soya": {"soy"}, "soybean": {"soy"}, "tofu": {"soy"},
+    "soya": {"soy"}, "soybean": {"soy"}, "soya bean": {"soy"}, "tofu": {"soy"},
 }
 
 

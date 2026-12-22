@@ -201,3 +201,11 @@ def test_bad_search_numbers_and_ids(client, login):
     assert client.get("/api/search", params={"min_spice": 4, "max_spice": 2}).json()["code"] == "INVALID_ARGUMENT"
     assert client.get("/api/search", params={"max_price": 10**30}).status_code == 422
     assert client.get("/api/menu/R001%00").status_code == 422
+
+
+def test_an_empty_search_says_when_the_allergy_is_why(client, login):
+    login(city="Chennai", allergens=["shellfish"])
+    (note,) = search(client, query="prawn curry")["notes"]
+    assert "avoiding: shellfish" in note and "won't help" in note
+    (note,) = search(client, query="prawn pizza")["notes"]  # not sold at all
+    assert "avoiding" not in note

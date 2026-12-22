@@ -40,6 +40,7 @@ def check(name, diet="nonveg", allergens=avoid()):
     (["peanut allergy"], {"peanut"}),
     (["Dairy Products"], {"dairy"}),
     (["curd", "tofu"], {"dairy", "soy"}),
+    (["treenuts", "soya beans"], {"tree_nut", "soy"}),
 ])
 def test_names_we_can_check(typed, known):
     assert normalise_allergens(typed) == avoid(*known)

@@ -182,14 +182,13 @@ def reserve_login_attempt(session, email: str, ip: str) -> bool:
 
 def forgive_login_attempt(session, email: str, ip: str) -> None:
     """The password was right, so that attempt wasn't a failure."""
-    session.execute(
-        update(UsageCounter)
-        .where(
-            UsageCounter.key.in_([f"login-ip:{ip}", _login_key(email, ip)]),
-            UsageCounter.window_start == _login_window(),
+    # One at a time, in the same order as reserving them, so two logins can't deadlock.
+    for key in (f"login-ip:{ip}", _login_key(email, ip)):
+        session.execute(
+            update(UsageCounter)
+            .where(UsageCounter.key == key, UsageCounter.window_start == _login_window())
+            .values(count=UsageCounter.count - 1)
         )
-        .values(count=UsageCounter.count - 1)
-    )
 
 
 def create_eval_user(session, request: EvalTokenRequest):

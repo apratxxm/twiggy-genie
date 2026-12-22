@@ -17,7 +17,7 @@ class Input(BaseModel):
 
 
 class Credentials(Input):
-    email: str = Field(max_length=254, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    email: str = Field(max_length=254, pattern=r"^\s*[^@\s\x00]+@[^@\s\x00]+\.[^@\s\x00]+\s*$")
     password: str = Field(min_length=8, max_length=128)
 
 
@@ -27,7 +27,7 @@ class ProfileUpdate(Input):
     diet: Diet | None = None
     allergens: AllergenList | None = None
     city: str | None = Field(None, max_length=60)
-    address: str | None = Field(None, max_length=300)
+    address: str | None = Field(None, max_length=300, pattern=r"^[^\x00]*$")  # Postgres can't store a NUL
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
     budget: int | None = Field(None, ge=0, le=1_000_000)

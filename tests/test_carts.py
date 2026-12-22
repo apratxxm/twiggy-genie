@@ -227,6 +227,8 @@ def test_stored_allergens_have_a_limit(sessions, user):
         carts.remember_allergens(sessions, user, names[40:])
     assert error.value.code == "TOO_MANY_ALLERGENS"
     assert cart_row(sessions, user)[0].avoid_allergens == sorted(names[:40])
+    carts.remember_allergens(sessions, user, ["dairy"])  # one we can check always fits
+    refused("ALLERGEN_BLOCKED", sessions, carts.add, user, DAIRY)
 
 
 @pytest.mark.parametrize("before", [None, "emptied"])
@@ -244,3 +246,11 @@ def test_view_while_a_dish_is_being_added(sessions, user, before, monkeypatch):
 
     monkeypatch.setattr(carts, "cart_lines", add_first)
     assert [i.dish_id for i in run(sessions, carts.view, user).items] == [PLAIN]
+
+
+def test_an_allergy_is_kept_when_another_search_argument_is_invalid(eval_token, mcp_calls):
+    bad, cart = mcp_calls(
+        eval_token(), [("search_restaurants", {"avoid_allergens": ["dairy"], "limit": 100}), ("view_cart", {})]
+    )
+    assert bad.is_error and "INVALID_ARGUMENT" in bad.content[0].text
+    assert cart.structured_content["avoiding"] == ["dairy"]
