@@ -10,7 +10,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from twiggy import api
+from twiggy import api, chat_api
 from twiggy.config import Settings
 from twiggy.db import make_sessions
 from twiggy.errors import ServiceError
@@ -41,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.sessions = sessions
     app.state.mcp = mcp
+    app.state.llm_transport = None  # tests put a fake model here
 
     @app.exception_handler(ServiceError)
     def service_error(request: Request, error: ServiceError):
@@ -65,5 +66,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "restaurants": restaurants}
 
     app.include_router(api.router)
+    app.include_router(chat_api.router)
     app.mount("/", with_web(mcp_app, Path(settings.web_dist)))  # last, so it doesn't swallow the routes above
     return app

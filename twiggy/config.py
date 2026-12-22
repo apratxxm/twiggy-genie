@@ -1,9 +1,11 @@
 """Settings, read from environment variables (see .env.example)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from twiggy.genie.settings import GenieSettings
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,7 @@ class Settings:
     order_thresholds: tuple[int, ...] = (20, 60, 150, 270)
     # The built web app. Pages are served only if it has an index.html.
     web_dist: str = str(Path(__file__).parent.parent / "web" / "dist")
+    genie: GenieSettings = field(default_factory=GenieSettings)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,6 +43,7 @@ class Settings:
             order_thresholds=(
                 tuple(int(s) for s in thresholds.split(",")) if thresholds else cls.order_thresholds
             ),
+            genie=GenieSettings.from_env(),
         )
 
     def mcp_hosts(self) -> list[str]:

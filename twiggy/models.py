@@ -128,10 +128,16 @@ class Conversation(Base):
 
     id: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[int] = user_fk(index=True)
-    pending_confirmation_id: Mapped[str | None]
-    pending_turn: Mapped[int | None]
+    turn: Mapped[int] = mapped_column(default=0)
+    claim: Mapped[str | None]  # the running turn's random id
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    pending: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # the card waiting for a yes
     price_cap: Mapped[int | None]
+    veg_only: Mapped[bool] = mapped_column(default=False)
     avoid_allergens: Mapped[list] = mapped_column(JSON, default=list)
+    asked: Mapped[bool] = mapped_column(default=False)  # the last turn ended with Genie's question
+    showed_food: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class Message(Base):
@@ -143,3 +149,4 @@ class Message(Base):
     turn: Mapped[int]
     role: Mapped[str]
     content: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # tools, card, order and record
