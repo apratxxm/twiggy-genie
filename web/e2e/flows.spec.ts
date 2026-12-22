@@ -217,7 +217,7 @@ test('a stale tab cannot approve a newer card', async ({ page, context }) => {
 test('clarifying question, refusal with an alternative, tool errors', async ({ page }) => {
   await signUp(page, { diet: 'Non-vegetarian', allergens: ['Shellfish'] })
   await send(page, 'something nice')
-  await expect(page.getByText(/What are you in the mood for/)).toBeVisible()
+  await expect(page.locator('.from-genie').getByText(/What are you in the mood for/)).toBeVisible()
   await shot(page, '20-clarifying')
   await send(page, 'I want prawn curry')
   await expect(page.locator('.tool .bad')).toBeVisible()
