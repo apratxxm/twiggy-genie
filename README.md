@@ -1,0 +1,113 @@
+# Twiggy Genie
+
+Order food by talking to an assistant. Twiggy is a small food delivery backend with an MCP server, so Claude, Cursor or any other MCP client can search, fill a cart and order. Genie is its own chat agent, built on the same MCP tools.
+
+Whatever the assistant says, code decides what can be ordered: no dish that breaks your diet or allergies, and no order without a yes to the exact cart you were shown.
+
+- **App:** _added at deploy_
+- **MCP server:** _added at deploy_, path `/mcp`
+- **How it is built:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+## Try it
+
+**In the browser.** Sign up, or use a test login:
+
+| Email | Password | Profile |
+|---|---|---|
+| _added at deploy_ | | |
+
+**With a test token.** This makes a new user and returns a token for `/mcp`:
+
+```bash
+curl -X POST https://<app>/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. The limit is 60 tokens a minute per IP address.
+
+**From your own assistant.** Press "Create token" on the Profile page and it shows the command to copy. For Claude Code:
+
+```bash
+claude mcp add --transport http twiggy https://<app>/mcp --header "Authorization: Bearer <token>"
+```
+
+Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+## Run it on your computer
+
+You need Python 3.12 and Node 24. No account and no key.
+
+```bash
+py -3.12 -m venv .venv            # Linux and macOS: python3.12 -m venv .venv
+.venv/Scripts/activate            # Linux and macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m twiggy.seed             # 120 restaurants, 3000 dishes, into twiggy.db
+npm --prefix web ci
+npm --prefix web run build
+uvicorn twiggy.main:app           # http://localhost:8000
+```
+
+Settings are environment variables, listed in [.env.example](.env.example). Set them in the shell; the app doesn't read a `.env` file.
+
+The chat needs a model. Set `LLM_1_BASE_URL`, `LLM_1_API_KEY` and `LLM_1_MODEL` for any OpenAI-compatible service, such as Gemini or Groq. To try the chat without a key, run `python scripts/fake_llm.py` and use `http://127.0.0.1:8100/v1` with the model name `fake`. It gives scripted answers.
+
+To put it online, see [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Tests
+
+```bash
+python -m pytest -q                        # backend, on SQLite
+npm --prefix web test                      # web app logic
+npm --prefix web run build && npm --prefix web run e2e    # browser flows, against a mock server
+python scripts/smoke.py http://localhost:8000             # a running app, as an MCP client
+```
+
+Set `TEST_DATABASE_URL` to a throwaway Postgres database to run the concurrency tests too. CI does.
+
+## Evals
+
+`python -m evals.run --database-url sqlite:///twiggy.db` sends the 40 contest intents to a running Genie and judges each from the database, not from what the model said. [docs/EVALS.md](docs/EVALS.md) explains the rules.
+
+_Results with a real model: not run yet._
+
+Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, nothing fits every limit in intent 34. They pass only if Genie says so and offers a valid alternative.
+
+`tests/test_traps.py` covers ordering over MCP against allergen, budget, closed-restaurant and planted-text traps, without a model.
+
+## What works
+
+| Feature | Status |
+|---|---|
+| Sign-up, login, profile with diet, allergens, budget and address | Built |
+| Restaurants, menus, filters, cart, order lifecycle | Built |
+| MCP server with a token per user | Built, tested with the MCP SDK's client |
+| Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model |
+| Diet and allergen blocks, second yes above ₹2,000, planted text ignored | In progress: `rules.py`, `confirm.py` |
+| Yes and "ask or act" decisions | In progress: `ask_or_act.py` |
+| Eval script | Built, not run on a real model yet |
+| Streaming answers and visible tool calls | Built |
+| Suggestions from past orders and the time of day | Built |
+| Live order tracking (SSE) | Built |
+| Voice in and out, Hinglish | Built, not tested on a real microphone |
+| Group orders, weather | Not built |
+
+## Good to know
+
+- Twiggy is a demo. No real restaurant, payment or delivery is involved, and order status moves on a timer (4.5 minutes to delivered).
+- Voice input uses the browser's own speech service. Chrome sends the audio to Google.
+- Chat messages go to the model provider set in the environment. Free plans may use them for training, so don't type anything private.
+- An allergy Twiggy can't check, such as mustard, needs a second yes. The dataset marks seven kinds, and fish is found by dish name.
+- Genie reads limits like "under 300" and "no peanuts" with word patterns in English and Hinglish. [`understand.py`](twiggy/genie/understand.py) lists what they miss. The allergies in your profile always apply.
+- The server can prove that a cart was previewed before it was ordered. In someone else's client, such as Claude Desktop, it can't prove that a person said yes. In Genie it can.
+
+## AI usage log
+
+The contest asks for this. The project was built with Claude Code (Claude Opus, Sonnet and Haiku models).
+
+| Part | Who wrote it |
+|---|---|
+| `twiggy/rules.py`, `twiggy/confirm.py`, `twiggy/ask_or_act.py` | The author, by hand, against written specs and tests |
+| Those specs and tests | AI |
+| Backend, MCP server, chat agent, web app, evals, deploy setup, docs | AI, directed by the author |
+| Reviews of the design and code | Separate AI reviewers, whose findings were fixed before merging |

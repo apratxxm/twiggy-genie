@@ -6,7 +6,7 @@
   "functions": {
     "twiggy/main.py": {
       "maxDuration": 300,
-      "excludeFiles": "{tests,docs,scripts,.github,web/src}/**"
+      "excludeFiles": "{tests,docs,evals,scripts,.github,web/src}/**"
     }
   }
 }

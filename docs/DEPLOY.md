@@ -5,7 +5,8 @@ These steps have not been tried on a real deploy yet.
 
 ## Before you start
 
-- Write `twiggy/rules.py` and `twiggy/confirm.py`. Until then, sign-up tokens fail and nothing can be ordered.
+- Write `twiggy/rules.py`, `twiggy/confirm.py` and `twiggy/ask_or_act.py`. Until then, test tokens fail, nothing can be ordered and the chat can't answer.
+- Get a free model key for the chat: [Gemini](https://aistudio.google.com/apikey), and [Groq](https://console.groq.com/keys) as the backup.
 - Push the repo to your GitHub.
 
 ## 1. Neon
@@ -36,7 +37,18 @@ It creates missing tables but does not change existing ones.
 
 1. Sign up at https://vercel.com with GitHub. Pick the free **Hobby** plan ([Hobby](https://vercel.com/docs/plans/hobby)).
 2. Go to https://vercel.com/new and import the repo. Leave the root directory and the build settings as they are. `vercel.json` sets them.
-3. Add one environment variable: `DATABASE_URL`, the Neon string. Tick **Production** only, so test deployments can't write to it.
+3. Add these environment variables. Tick **Production** only, so test deployments can't write to the database or use up the keys.
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the Neon string |
+   | `LLM_1_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` |
+   | `LLM_1_API_KEY` | the Gemini key |
+   | `LLM_1_MODEL` | the Gemini model's name |
+   | `LLM_2_BASE_URL` | `https://api.groq.com/openai/v1` |
+   | `LLM_2_API_KEY` | the Groq key |
+   | `LLM_2_MODEL` | the Groq model's name |
+
 4. Press **Deploy**.
 5. Open **Settings**, then **Environment Variables**. Check that **Enable access to System Environment Variables** is on ([system variables](https://vercel.com/docs/environment-variables/system-environment-variables)). If you had to turn it on, redeploy.
 
@@ -65,6 +77,7 @@ The MCP address to give a client is `https://your-app.vercel.app/mcp`.
 | `eval token` fails with 500 | `twiggy/rules.py` is still empty. |
 | `preview` fails | `twiggy/confirm.py` is still empty. |
 | `/mcp` answers 421 | The host name is not allowed. Check step 3.5. With your own domain, check `ALLOWED_HOSTS`. |
+| The chat says the model is unavailable | A key, model name or address in `LLM_1_*` is wrong, or the free quota is used up. |
 | The build fails at `npm` | Read the build log. See "Not checked yet". |
 
 Logs: Vercel project page, then **Logs**.
