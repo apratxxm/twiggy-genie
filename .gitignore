@@ -6,4 +6,5 @@ __pycache__/
 !.env.example
 .vercel/
 node_modules/
+web/dist/
 *.db

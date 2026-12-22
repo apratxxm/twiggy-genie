@@ -1,3 +1,22 @@
+# Vercel installs from this file, not requirements.txt, because a pyproject.toml exists.
+# The two lists must match; tests/test_deploy.py checks it.
+[project]
+name = "twiggy-genie"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "argon2-cffi==25.1.0",
+    "fastapi==0.168.4",
+    "mcp==2.4.0",
+    "psycopg[binary]==3.3.10",
+    "pydantic==2.14.4",
+    "SQLAlchemy==2.1.10",
+    "uvicorn==0.58.0",
+]
+
+[tool.vercel]
+entrypoint = "twiggy.main:app"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

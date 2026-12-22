@@ -1,17 +1,22 @@
-"""Builds the app: REST under /api, MCP at /mcp. Run with `uvicorn twiggy.main:app`."""
+"""Builds the app: REST under /api, MCP at /mcp, the web app on other paths. Run with `uvicorn twiggy.main:app`."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from twiggy import api
 from twiggy.config import Settings
 from twiggy.db import make_sessions
 from twiggy.errors import ServiceError
 from twiggy.mcp_server import build_mcp
+from twiggy.models import Restaurant
+from twiggy.web import with_web
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -47,6 +52,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fields = [{"loc": e["loc"], "msg": e["msg"]} for e in error.errors()]
         return JSONResponse({"code": "INVALID_REQUEST", "detail": fields}, status_code=422)
 
+    @app.get("/api/health")
+    def health():
+        """Is the database reachable and seeded?"""
+        try:
+            with sessions.begin() as session:
+                restaurants = session.scalar(select(func.count()).select_from(Restaurant))
+        except SQLAlchemyError:
+            restaurants = 0
+        if not restaurants:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return {"status": "ok", "restaurants": restaurants}
+
     app.include_router(api.router)
-    app.mount("/", mcp_app)  # last, so that it doesn't swallow the routes above
+    app.mount("/", with_web(mcp_app, Path(settings.web_dist)))  # last, so it doesn't swallow the routes above
     return app

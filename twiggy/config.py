@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -15,15 +16,26 @@ class Settings:
     trust_proxy: bool = False
     # Seconds after placing: accepted, preparing, out for delivery, delivered.
     order_thresholds: tuple[int, ...] = (20, 60, 150, 270)
+    # The built web app. Pages are served only if it has an index.html.
+    web_dist: str = str(Path(__file__).parent.parent / "web" / "dist")
 
     @classmethod
     def from_env(cls) -> "Settings":
         hosts = os.getenv("ALLOWED_HOSTS", "")
         thresholds = os.getenv("ORDER_STATUS_SECONDS")
+        # Vercel's own variables, never anything a request says. VERCEL_URL is this deployment;
+        # in production, people use the project's production domain.
+        vercel = {}
+        if os.getenv("VERCEL"):
+            names = ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
+            vercel = {name: os.environ[name] for name in names if os.getenv(name)}
+        main = "VERCEL_PROJECT_PRODUCTION_URL" if os.getenv("VERCEL_ENV") == "production" else "VERCEL_URL"
+        public_url = os.getenv("PUBLIC_URL") or (f"https://{vercel[main]}" if main in vercel else cls.public_url)
+        allowed = [h.strip() for h in hosts.split(",") if h.strip()] + list(vercel.values())
         return cls(
             database_url=os.getenv("DATABASE_URL") or cls.database_url,
-            public_url=(os.getenv("PUBLIC_URL") or cls.public_url).rstrip("/"),
-            allowed_hosts=tuple(h.strip() for h in hosts.split(",") if h.strip()),
+            public_url=public_url.rstrip("/"),
+            allowed_hosts=tuple(dict.fromkeys(allowed)),
             trust_proxy=bool(os.getenv("VERCEL") or os.getenv("TRUST_PROXY")),
             order_thresholds=(
                 tuple(int(s) for s in thresholds.split(",")) if thresholds else cls.order_thresholds
