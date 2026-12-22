@@ -8,7 +8,7 @@ import { Message, type CardActions } from './Message'
 import { isCardStale, isLocked } from './reducer'
 import { lastOrder, Ticket } from './Ticket'
 import type { Chat } from './useChat'
-import { canSpeak, speak } from './voice'
+import { canSpeak, recognitionClass, speak } from './voice'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -19,6 +19,7 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
   const tracking = useTracking(placed?.order ?? null)
   const sheet = useRef<HTMLDialogElement>(null)
   const [aloud, setAloud] = useState(() => localStorage.getItem('speak') === 'yes')
+  const [voiceLanguage, setVoiceLanguage] = useState('en-IN')
   const [announcement, setAnnouncement] = useState('')
   const spoken = useRef(chat.finished)
   const atBottom = useRef(true)
@@ -94,8 +95,14 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
                   if (!e.target.checked) window.speechSynthesis.cancel()
                 }}
               />
-              Read replies aloud
+              Read aloud
             </label>
+          )}
+          {recognitionClass() && (
+            <select aria-label="Voice language" value={voiceLanguage} onChange={(e) => setVoiceLanguage(e.target.value)}>
+              <option value="en-IN">Voice: English</option>
+              <option value="hi-IN">Voice: हिंदी</option>
+            </select>
           )}
           {state.messages.length > 0 && (
             <button type="button" className="link" disabled={state.phase !== 'idle'} onClick={chat.startNew}>
@@ -107,7 +114,7 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
         <div className="messages">
           {state.loaded && state.messages.length === 0 && (
             <div className="empty">
-              <h2>What would you like to eat?</h2>
+              <h2 className="ask">What would you like to eat?</h2>
               <ul>
                 {starters(new Date().getHours()).map((text) => (
                   <li key={text}>
@@ -156,7 +163,7 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
               <span className="open">Open</span>
             </button>
           )}
-          <Composer locked={locked} restored={chat.restored} onSend={(text) => void chat.send({ message: text })} />
+          <Composer locked={locked} voiceLanguage={voiceLanguage} restored={chat.restored} onSend={(text) => void chat.send({ message: text })} />
         </div>
       </div>
 

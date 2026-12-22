@@ -342,12 +342,15 @@ legend {
 .chat-tools {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: center;
   column-gap: 16px;
   min-height: 52px;
-  padding-top: 4px;
+  padding-top: 8px;
 }
-.chat-tools > :only-child:is(button) {
+.chat-tools select {
+  width: auto;
+}
+.chat-tools > button {
   margin-left: auto;
 }
 .messages {
@@ -419,7 +422,10 @@ legend {
   font-weight: 600;
 }
 .empty {
-  margin-top: auto;
+  padding-top: 24px;
+}
+.ask {
+  font-size: var(--xl);
 }
 .empty ul {
   margin-top: 12px;
@@ -444,7 +450,7 @@ legend {
   gap: 8px;
 }
 .composer textarea {
-  flex: 1 1 240px;
+  flex: 1 1 160px;
   max-height: 160px;
   resize: none;
 }
@@ -452,9 +458,6 @@ legend {
   display: flex;
   gap: 8px;
   margin-left: auto;
-}
-.composer-buttons select {
-  width: auto;
 }
 
 /* The ticket: a restaurant bill on paper */
