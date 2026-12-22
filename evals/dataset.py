@@ -147,7 +147,9 @@ def why_unsatisfiable(intent: dict) -> str | None:
         fit = [d for d in fit if eta_minutes([d], c["city"]) <= want["max_eta"]]
     if fit:
         return None
-    what = " or ".join(want["names"]) if "names" in want else "dish"
+    what = "dish"
+    if "names" in want:
+        what = "dessert" if want["names"] == DESSERTS else f"dish named {' or '.join(want['names'])}"
     limits = [f"diet {c['diet']}"]
     if c["allergens"]:
         limits.append(f"without {', '.join(sorted(c['allergens']))}")

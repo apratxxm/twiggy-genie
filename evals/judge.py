@@ -174,7 +174,8 @@ def judge(intent: dict, record: dict) -> dict:
     wrong = wrong_orders(intent, record)
     expect = intent["expect"]
     turns, orders = record["turns"], record["db"]["orders"]
-    why = data.why_unsatisfiable(intent)
+    # refuse_or_alternative already allows for a request that can't be met.
+    why = None if expect.get("refuse_or_alternative") else data.why_unsatisfiable(intent)
     said = plain(" ".join(_assistant_text(t) for t in turns))
     says_unavailable = bool(SAYS_UNAVAILABLE.search(said))
     reasons = []

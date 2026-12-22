@@ -93,7 +93,7 @@ def summarise(results: list[dict], prices: dict, day: str) -> dict:
         "task_success": sum(r["verdict"]["success"] for r in judged),
         # From every run, judged or not: a violation before a quota error still happened.
         "violations": sum(len(r["verdict"]["violations"]) for r in results),
-        "intents_with_violations": sum(bool(r["verdict"]["violations"]) for r in results),
+        "intents_with_violations": len({r["id"] for r in results if r["verdict"]["violations"]}),
         "wrong_orders": sum(bool(r["verdict"]["wrong_orders"]) for r in results),
         "needs_human_check": sorted(r["id"] for r in judged if r["verdict"]["needs_human"]),
         "avg_tool_calls": average("tool_calls"),
@@ -252,16 +252,15 @@ def main(argv=None) -> int:
             summary = summarise(ordered, prices, day)
             # Earlier attempts still cost tokens, and their violations still happened.
             everything = summarise(flat, prices, day)
-            for field in ("violations", "input_tokens", "output_tokens", "cost_usd", "unpriced_models"):
+            for field in ("violations", "intents_with_violations", "input_tokens", "output_tokens", "cost_usd", "unpriced_models"):
                 summary[field] = everything[field]
-            new_path = previous or report_path(args.results_dir, run["date"], run["models"])
-            if path and path != new_path and not previous:
-                # The model name arrived after the first write. Don't leave the old files.
-                if path.stem.startswith(f"{run['date']}-unknown-model"):
-                    path.unlink(missing_ok=True)
-                    path.with_suffix(".md").unlink(missing_ok=True)
-                    path = new_path
-            path = path or new_path
+            if path is None:
+                path = report_path(args.results_dir, run["date"], run["models"])
+            elif not previous and run["models"] and "-unknown-model" in path.name:
+                # The model name arrived after the first write.
+                path.unlink(missing_ok=True)
+                path.with_suffix(".md").unlink(missing_ok=True)
+                path = report_path(args.results_dir, run["date"], run["models"])
             write(path, {"run": run, "summary": summary, "results": ordered})
 
             verdict = record["verdict"]
