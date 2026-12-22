@@ -1,0 +1,63 @@
+"""Food safety rules. Every path that can put food in an order goes through here.
+
+Spec: docs/DESIGN.md, "Rules". Tests: tests/test_rules.py.
+"""
+
+from dataclasses import dataclass
+
+TRACKED = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"})
+
+# What people say -> what we block. "fish" is ours: the dataset does not track it.
+ALIASES: dict[str, set[str]] = {
+    "fish": {"fish"},
+    "seafood": {"fish", "shellfish"},
+    "prawn": {"shellfish"}, "shrimp": {"shellfish"}, "crab": {"shellfish"}, "lobster": {"shellfish"},
+    "nut": {"peanut", "tree_nut"},
+    "groundnut": {"peanut"},
+    "tree nut": {"tree_nut"},
+    "cashew": {"tree_nut"}, "almond": {"tree_nut"}, "walnut": {"tree_nut"}, "pistachio": {"tree_nut"},
+    "milk": {"dairy"}, "lactose": {"dairy"}, "paneer": {"dairy"}, "cheese": {"dairy"}, "butter": {"dairy"},
+    "wheat": {"gluten"}, "maida": {"gluten"},
+    "soya": {"soy"}, "soybean": {"soy"},
+}
+
+
+@dataclass(frozen=True)
+class Allergens:
+    known: frozenset[str]       # we can check these: TRACKED plus "fish"
+    unverified: frozenset[str]  # we can't check these; the user must confirm twice
+
+
+def normalise_allergens(names: list[str]) -> Allergens:
+    """Turn what the user typed into names we can check.
+
+    - Ignore case, outer spaces, blanks and "none".
+    - A plural means the same as its singular: "peanuts", "eggs".
+    - A TRACKED name stays as it is. An alias becomes everything it maps to.
+    - Anything else goes in `unverified`, lowercased. Never drop it silently.
+    """
+    raise NotImplementedError
+
+
+def blocked_reason(dish: dict, cuisine: str, diet: str, allergens: Allergens) -> str | None:
+    """Return None if this person can eat the dish, otherwise a code.
+
+    `dish` is a dataset row: name, veg_type, jain_friendly, allergens.
+
+    - Check allergens first: "ALLERGEN_BLOCKED".
+    - Someone avoiding fish can't have a dish with "fish" in its name,
+      or anything from a "Seafood" restaurant.
+    - Then diet: "DIET_BLOCKED". veg, jain, eggetarian, nonveg.
+    - A diet we don't recognise blocks everything.
+    """
+    raise NotImplementedError
+
+
+def second_confirmation_reasons(total: int, budget: int | None, allergens: Allergens) -> list[str]:
+    """Return why this order needs a second yes, in this order. Empty means it doesn't.
+
+    - "ABOVE_2000": total is more than 2000. Exactly 2000 is fine.
+    - "ABOVE_BUDGET": total is more than the budget. None means no budget; 0 is a real budget.
+    - "UNVERIFIED_ALLERGEN": there is an allergen we can't check.
+    """
+    raise NotImplementedError

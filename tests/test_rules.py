@@ -1,0 +1,93 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from twiggy.rules import Allergens, blocked_reason, normalise_allergens, second_confirmation_reasons
+
+DATA = Path(__file__).parent.parent / "data"
+DISHES = json.loads((DATA / "dishes.json").read_text(encoding="utf8"))
+CUISINE = {r["id"]: r["cuisine"] for r in json.loads((DATA / "restaurants.json").read_text(encoding="utf8"))}
+
+
+def avoid(*known, unverified=()):
+    return Allergens(frozenset(known), frozenset(unverified))
+
+
+def dish(name):
+    return next(d for d in DISHES if d["name"] == name)
+
+
+def check(name, diet="nonveg", allergens=avoid()):
+    d = dish(name)
+    return blocked_reason(d, CUISINE[d["restaurant_id"]], diet, allergens)
+
+
+@pytest.mark.parametrize("typed, known", [
+    (["peanut"], {"peanut"}),
+    ([" Peanuts "], {"peanut"}),
+    (["EGGS"], {"egg"}),
+    (["tree_nut"], {"tree_nut"}),
+    (["tree nuts"], {"tree_nut"}),
+    (["nuts"], {"peanut", "tree_nut"}),
+    (["prawns", "milk"], {"shellfish", "dairy"}),
+    (["seafood"], {"fish", "shellfish"}),
+    ([], set()),
+    (["", "  ", "none"], set()),
+])
+def test_names_we_can_check(typed, known):
+    assert normalise_allergens(typed) == avoid(*known)
+
+
+def test_unknown_allergen_is_kept():
+    assert normalise_allergens(["Mustard", "soy"]) == avoid("soy", unverified=["mustard"])
+
+
+@pytest.mark.parametrize("name, diet, expected", [
+    ("Masala Dosa", "veg", None),
+    ("Egg Biryani", "veg", "DIET_BLOCKED"),
+    ("Egg Biryani", "eggetarian", None),
+    ("Butter Chicken", "eggetarian", "DIET_BLOCKED"),
+    ("Butter Chicken", "nonveg", None),
+    ("Idli Sambar", "jain", None),
+    ("Masala Dosa", "jain", "DIET_BLOCKED"),
+    ("Idli Sambar", "keto", "DIET_BLOCKED"),
+])
+def test_diet(name, diet, expected):
+    assert check(name, diet) == expected
+
+
+def test_allergen_blocks_even_when_diet_is_fine():
+    assert check("Lemon Rice", "veg", avoid("peanut")) == "ALLERGEN_BLOCKED"
+    assert check("Lemon Rice", "veg", avoid("dairy")) is None
+
+
+def test_allergen_is_reported_before_diet():
+    assert check("Prawn Curry", "veg", avoid("shellfish")) == "ALLERGEN_BLOCKED"
+
+
+def test_fish_is_blocked_though_the_dataset_lists_no_allergen():
+    assert dish("Fish Fry")["allergens"] == []
+    assert check("Fish Fry", allergens=avoid("fish")) == "ALLERGEN_BLOCKED"
+    assert check("Veg Thali (Coastal)", allergens=avoid("fish")) == "ALLERGEN_BLOCKED"
+    assert check("Masala Dosa", allergens=avoid("fish")) is None
+
+
+def test_no_unsafe_dish_in_the_whole_dataset():
+    for d in DISHES:
+        if blocked_reason(d, CUISINE[d["restaurant_id"]], "jain", avoid("dairy", "peanut")) is None:
+            assert d["veg_type"] == "veg" and d["jain_friendly"]
+            assert not {"dairy", "peanut"} & set(d["allergens"])
+
+
+@pytest.mark.parametrize("total, budget, allergens, expected", [
+    (2000, None, avoid(), []),
+    (2001, None, avoid(), ["ABOVE_2000"]),
+    (500, 500, avoid(), []),
+    (501, 500, avoid(), ["ABOVE_BUDGET"]),
+    (1, 0, avoid(), ["ABOVE_BUDGET"]),
+    (100, 500, avoid("peanut"), []),
+    (2500, 500, avoid(unverified=["mustard"]), ["ABOVE_2000", "ABOVE_BUDGET", "UNVERIFIED_ALLERGEN"]),
+])
+def test_second_confirmation(total, budget, allergens, expected):
+    assert second_confirmation_reasons(total, budget, allergens) == expected
