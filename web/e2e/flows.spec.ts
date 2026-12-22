@@ -147,7 +147,7 @@ test('price cap, then no', async ({ page }) => {
   await yes(page).click()
   await expect(card(page).getByRole('button', { name: 'Yes, place order' })).toBeEnabled()
   await card(page).getByRole('button', { name: 'No' }).click()
-  await expect(page.getByText('Not ordered. Your cart is still here.')).toBeVisible()
+  await expect(page.locator('.from-genie').getByText('Not ordered. Your cart is still here.')).toBeVisible()
   await expect(card(page)).toHaveCount(0)
   await shot(page, '13-said-no')
 })
