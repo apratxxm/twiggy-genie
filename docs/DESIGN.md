@@ -69,7 +69,7 @@ Eight required names, plus `update_cart_item` (quantity 0 removes) for multi-tur
 9. **Second confirmation** is required when the total is above 2000, above the profile budget, or an allergen can't be verified. The reasons are returned.
 10. **Injected text:** restaurant `description` is never returned by any tool or put in a prompt. Tools return a summary built from cuisine and city. Orders always use the address on the profile, and no tool accepts an address.
 
-Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. `avoid_allergens` is cleared when an order is placed or the cart is emptied.
+Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. A stated allergy is saved in its own transaction before the add or preview runs, so a refusal can't erase it and a retry without it is still blocked. `avoid_allergens` is cleared when an order is placed or the cart is emptied.
 
 ## Confirmation
 

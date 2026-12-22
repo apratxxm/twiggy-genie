@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -22,6 +22,8 @@ TOKEN_LIFETIME = {
     "eval": timedelta(days=60),
 }
 EVAL_LIMIT_PER_MINUTE = 60
+LOGIN_FAILURE_LIMIT = 10
+LOGIN_WINDOW = timedelta(minutes=15)
 
 hasher = PasswordHasher()
 # Checked when the email doesn't exist, so that login takes as long either way.
@@ -132,18 +134,49 @@ def update_profile(session, user_id: int, changes: ProfileUpdate) -> Profile:
     return get_profile(session, user_id)
 
 
-def count_eval_request(session, ip: str) -> bool:
-    """Count this call. False means over the limit; the caller refuses after the count is committed."""
-    window = utcnow().replace(second=0, microsecond=0)
-    insert = upsert_insert(session, UsageCounter).values(key=f"eval:{ip}", window_start=window, count=1)
+def _count(session, key: str, window) -> int:
+    """Add one to this key's counter for this window, drop its older windows, return the count."""
+    insert = upsert_insert(session, UsageCounter).values(key=key, window_start=window, count=1)
     count = session.scalar(
         insert.on_conflict_do_update(
             index_elements=["key", "window_start"], set_={"count": UsageCounter.count + 1}
         ).returning(UsageCounter.count)
     )
-    session.execute(delete(UsageCounter).where(UsageCounter.key == f"eval:{ip}", UsageCounter.window_start < window))
+    session.execute(delete(UsageCounter).where(UsageCounter.key == key, UsageCounter.window_start < window))
+    return count
+
+
+def count_eval_request(session, ip: str) -> bool:
+    """Count this call. False means over the limit; the caller refuses after the count is committed."""
+    window = utcnow().replace(second=0, microsecond=0)
     # Returns instead of raising, because raising would roll the count back.
-    return count <= EVAL_LIMIT_PER_MINUTE
+    return _count(session, f"eval:{ip}", window) <= EVAL_LIMIT_PER_MINUTE
+
+
+def _login_key(email: str, ip: str) -> str:
+    return "login:" + _sha256(f"{email.strip().lower()}|{ip}")
+
+
+def _login_window():
+    seconds = int(LOGIN_WINDOW.total_seconds())
+    return datetime.fromtimestamp(int(utcnow().timestamp()) // seconds * seconds, timezone.utc)
+
+
+def reserve_login_attempt(session, email: str, ip: str) -> bool:
+    """Count an attempt as failed before checking the password, so parallel guesses can't slip past.
+
+    False means too many. Commit this before trying the password.
+    """
+    return _count(session, _login_key(email, ip), _login_window()) <= LOGIN_FAILURE_LIMIT
+
+
+def forgive_login_attempt(session, email: str, ip: str) -> None:
+    """The password was right, so that attempt wasn't a failure."""
+    session.execute(
+        update(UsageCounter)
+        .where(UsageCounter.key == _login_key(email, ip), UsageCounter.window_start == _login_window())
+        .values(count=UsageCounter.count - 1)
+    )
 
 
 def create_eval_user(session, request: EvalTokenRequest):

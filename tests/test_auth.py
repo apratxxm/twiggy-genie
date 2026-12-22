@@ -140,3 +140,22 @@ def test_one_users_session_never_reaches_another(client, app):
     with app.state.sessions.begin() as db:
         live = db.scalars(select(Token).where(Token.kind == "mcp", Token.revoked_at.is_(None))).all()
     assert [t.token_hash for t in live] == [hashlib.sha256(alice_mcp.encode()).hexdigest()]
+
+
+@pytest.mark.parametrize("email", ["a@example.com", "nobody@example.com"])
+def test_login_is_refused_after_ten_failures(client, email):
+    signup(client)
+    signup(client, "b@example.com")
+    client.cookies.clear()
+
+    def attempt(address, password="wrong password"):
+        return client.post("/api/login", json={"email": address, "password": password})
+
+    for _ in range(3):  # right passwords don't count
+        assert attempt("a@example.com", PASSWORD).status_code == 200
+    assert [attempt(email).status_code for _ in range(10)] == [401] * 10
+    refusal = attempt(email, PASSWORD)
+    assert refusal.status_code == 429 and "set-cookie" not in refusal.headers
+    assert refusal.json() == {"code": "RATE_LIMITED", "message": "Too many failed logins. Try again in 15 minutes."}
+    assert attempt(email.upper()).status_code == 429
+    assert attempt("b@example.com", PASSWORD).status_code == 200  # per email

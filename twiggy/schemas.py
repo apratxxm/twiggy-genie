@@ -123,3 +123,58 @@ class SearchResults(BaseModel):
 class Menu(RestaurantOut):
     dishes: list[MenuDish]
     notes: list[str]
+
+
+class CartAdd(Input):
+    dish_id: str = Field(max_length=40)
+    quantity: int = Field(1, ge=1, le=20)
+    avoid_allergens: AllergenList = []
+    replace_cart: bool = False
+
+
+class CartQuantity(Input):
+    quantity: int = Field(ge=0, le=20)
+
+
+class CartLine(BaseModel):
+    dish_id: str
+    name: str
+    restaurant_name: str
+    price: int
+    quantity: int
+    line_total: int
+    blocked_reason: str | None
+
+
+class CartOut(BaseModel):
+    items: list[CartLine]
+    total: int
+    warnings: list[str]
+    eta_minutes: int | None
+
+
+class Preview(CartOut):
+    address: str
+    confirmation_id: str
+    expires_at: datetime
+    needs_second_confirmation_reasons: list[str]
+
+
+class PlaceResult(BaseModel):
+    status: Literal["placed", "needs_second_confirmation"]
+    order_id: str | None = None
+    confirmation_id: str | None = None  # the new one, when a second yes is needed
+    reasons: list[str]
+    total: int
+
+
+class OrderStatus(BaseModel):
+    order_id: str
+    status: str
+    eta_minutes: int
+
+
+class OrderSummary(OrderStatus):
+    restaurant_name: str
+    total: int
+    placed_at: datetime

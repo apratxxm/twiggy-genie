@@ -1,5 +1,6 @@
 """Shared fixtures: a throwaway database per test, a real server on a free port, and fake rules."""
 
+import os
 import shutil
 import threading
 import time
@@ -62,6 +63,16 @@ def fake_rules(monkeypatch):
 
     monkeypatch.setattr(rules, "normalise_allergens", normalise_allergens)
     monkeypatch.setattr(rules, "blocked_reason", blocked_reason)
+
+    def second_confirmation_reasons(total, budget, allergens):
+        checks = {
+            "ABOVE_2000": total > 2000,
+            "ABOVE_BUDGET": budget is not None and total > budget,
+            "UNVERIFIED_ALLERGEN": bool(allergens.unverified),
+        }
+        return [reason for reason, applies in checks.items() if applies]
+
+    monkeypatch.setattr(rules, "second_confirmation_reasons", second_confirmation_reasons)
 
 
 @pytest.fixture
@@ -129,3 +140,21 @@ def mcp_calls(server):
         return anyio.run(run)
 
     return call
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def concurrent_sessions(request):
+    """For tests of simultaneous requests: SQLite always, Postgres when TEST_DATABASE_URL is set.
+
+    Use a database you can throw away; the tables and test users stay behind.
+    """
+    if request.param == "sqlite":
+        yield request.getfixturevalue("app").state.sessions
+        return
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set")
+    sessions = make_sessions(url)
+    seed(sessions)
+    yield sessions
+    sessions.kw["bind"].dispose()

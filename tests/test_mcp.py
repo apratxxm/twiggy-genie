@@ -86,7 +86,17 @@ def test_tool_list_has_typed_outputs_and_no_user_id(server, eval_token):
                         return (await session.list_tools()).tools
 
     tools = {t.name: t for t in anyio.run(run)}
-    assert set(tools) == {"search_restaurants", "get_menu"}
+    assert set(tools) == {
+        "search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart",
+        "preview_order", "place_order", "track_order", "cancel_order",
+    }  # fmt: skip
+    arguments = {name: set(tool.input_schema.get("properties", {})) for name, tool in tools.items()}
+    assert arguments["add_to_cart"] == {"dish_id", "quantity", "avoid_allergens", "replace_cart"}
+    assert arguments["update_cart_item"] == {"dish_id", "quantity"}
+    assert arguments["view_cart"] == set()
+    assert arguments["preview_order"] == {"avoid_allergens"}
+    assert arguments["place_order"] == {"confirmation_id"}
+    assert arguments["track_order"] == arguments["cancel_order"] == {"order_id"}
     assert set(tools["search_restaurants"].input_schema["properties"]) == {
         "query", "cuisine", "veg_only", "max_price", "min_rating", "max_eta_minutes",
         "min_spice", "max_spice", "avoid_allergens", "limit",
@@ -150,7 +160,7 @@ def test_aliases():
 
 
 def test_aliases_and_refusal_over_http(app, eval_token, mcp_calls):
-    """No tool takes a quantity yet, so add a test-only one to the real server."""
+    """A test-only tool on the real server, to see the arguments as a tool receives them."""
 
     def echo(dish_id: str, quantity: int = 1) -> str:
         return f"{dish_id} x{quantity}"

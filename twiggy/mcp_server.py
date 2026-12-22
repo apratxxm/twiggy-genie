@@ -9,10 +9,20 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
+from twiggy import confirm
 from twiggy.config import Settings
 from twiggy.errors import ServiceError
-from twiggy.schemas import AllergenList, Menu, SearchFilters, SearchResults
-from twiggy.services import accounts, catalogue
+from twiggy.schemas import (
+    AllergenList,
+    CartOut,
+    Menu,
+    OrderStatus,
+    PlaceResult,
+    Preview,
+    SearchFilters,
+    SearchResults,
+)
+from twiggy.services import accounts, carts, catalogue, orders
 from twiggy.strict_args import StrictMCPServer
 
 # A web session cookie is not accepted here.
@@ -112,5 +122,74 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         """Every dish at a restaurant, with whether this user can eat it and why not."""
         with sessions.begin() as session:
             return catalogue.get_menu(session, current_user_id(), restaurant_id)
+
+    @mcp.tool()
+    @tool_errors
+    def add_to_cart(
+        dish_id: str,
+        quantity: int = 1,
+        avoid_allergens: AllergenList | None = None,
+        replace_cart: bool = False,
+    ) -> CartOut:
+        """Add a dish to the cart. Quantity 1 to 20. This does not order anything.
+
+        Pass any allergy the user mentions in avoid_allergens. A cart holds one restaurant;
+        set replace_cart only if the user agrees to drop what is in it.
+        """
+        carts.remember_allergens(sessions, current_user_id(), avoid_allergens)
+        with sessions.begin() as session:
+            return carts.add(session, current_user_id(), dish_id, quantity, avoid_allergens or [], replace_cart)
+
+    @mcp.tool()
+    @tool_errors
+    def update_cart_item(dish_id: str, quantity: int) -> CartOut:
+        """Set the quantity of a dish already in the cart, 0 to 20. 0 removes it."""
+        with sessions.begin() as session:
+            return carts.update(session, current_user_id(), dish_id, quantity)
+
+    @mcp.tool()
+    @tool_errors
+    def view_cart() -> CartOut:
+        """The cart, its total, delivery time and any warnings."""
+        with sessions.begin() as session:
+            return carts.view(session, current_user_id())
+
+    @mcp.tool()
+    @tool_errors
+    def preview_order(avoid_allergens: AllergenList | None = None) -> Preview:
+        """Required before ordering. Returns a confirmation_id valid for 10 minutes.
+
+        Show the user the whole preview (items, total, address, warnings, any reasons for a
+        second confirmation), ask whether to place the order, and wait for their yes. Do not
+        call place_order in the same turn. Pass any allergy the user mentions in avoid_allergens.
+        """
+        carts.remember_allergens(sessions, current_user_id(), avoid_allergens)
+        with sessions.begin() as session:
+            return confirm.preview_order(session, current_user_id(), avoid_allergens or [])
+
+    @mcp.tool()
+    @tool_errors
+    def place_order(confirmation_id: str) -> PlaceResult:
+        """Place a previewed order. Call only after the user has said yes to that preview.
+
+        If status is needs_second_confirmation, nothing has been ordered: tell the user the
+        reasons, wait for another yes, then call again with the new confirmation_id.
+        """
+        with sessions.begin() as session:
+            return confirm.place_order(session, current_user_id(), confirmation_id)
+
+    @mcp.tool()
+    @tool_errors
+    def track_order(order_id: str) -> OrderStatus:
+        """The current status and estimated delivery time of one of the user's orders."""
+        with sessions.begin() as session:
+            return orders.track(session, current_user_id(), order_id, settings.order_thresholds)
+
+    @mcp.tool()
+    @tool_errors
+    def cancel_order(order_id: str) -> OrderStatus:
+        """Cancel an order. Only possible before the restaurant starts preparing it."""
+        with sessions.begin() as session:
+            return orders.cancel(session, current_user_id(), order_id, settings.order_thresholds)
 
     return mcp

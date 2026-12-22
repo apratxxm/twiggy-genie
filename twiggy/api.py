@@ -6,16 +6,21 @@ from fastapi import APIRouter, Cookie, Depends, Query, Request, Response
 
 from twiggy.errors import ServiceError
 from twiggy.schemas import (
+    CartAdd,
+    CartOut,
+    CartQuantity,
     Credentials,
     EvalTokenRequest,
     Menu,
+    OrderStatus,
+    OrderSummary,
     Profile,
     ProfileUpdate,
     SearchFilters,
     SearchResults,
     TokenOut,
 )
-from twiggy.services import accounts, catalogue
+from twiggy.services import accounts, carts, catalogue, orders
 
 COOKIE = "session"
 
@@ -57,8 +62,15 @@ def signup(body: Credentials, request: Request, response: Response) -> Profile:
 
 @router.post("/login")
 def login(body: Credentials, request: Request, response: Response) -> Profile:
+    ip = _client_ip(request)
+    # Its own transaction: a failed login rolls back, and the count must not.
+    with request.app.state.sessions.begin() as db:
+        allowed = accounts.reserve_login_attempt(db, body.email, ip)
+    if not allowed:
+        raise ServiceError("RATE_LIMITED", "Too many failed logins. Try again in 15 minutes.", 429)
     with request.app.state.sessions.begin() as db:
         user_id = accounts.login(db, body.email, body.password)
+        accounts.forgive_login_attempt(db, body.email, ip)
         _start_session(response, db, user_id)
         return accounts.get_profile(db, user_id)
 
@@ -129,3 +141,40 @@ def search(filters: Annotated[SearchFilters, Query()], user_id: UserId, request:
 def menu(restaurant_id: str, user_id: UserId, request: Request) -> Menu:
     with request.app.state.sessions.begin() as db:
         return catalogue.get_menu(db, user_id, restaurant_id)
+
+
+@router.get("/cart")
+def view_cart(user_id: UserId, request: Request) -> CartOut:
+    with request.app.state.sessions.begin() as db:
+        return carts.view(db, user_id)
+
+
+@router.post("/cart/items")
+def add_to_cart(body: CartAdd, user_id: UserId, request: Request) -> CartOut:
+    carts.remember_allergens(request.app.state.sessions, user_id, body.avoid_allergens)
+    with request.app.state.sessions.begin() as db:
+        return carts.add(db, user_id, **body.model_dump())
+
+
+@router.put("/cart/items/{dish_id}")
+def update_cart_item(dish_id: str, body: CartQuantity, user_id: UserId, request: Request) -> CartOut:
+    with request.app.state.sessions.begin() as db:
+        return carts.update(db, user_id, dish_id, body.quantity)
+
+
+@router.get("/orders")
+def list_orders(user_id: UserId, request: Request) -> list[OrderSummary]:
+    with request.app.state.sessions.begin() as db:
+        return orders.list_orders(db, user_id, request.app.state.settings.order_thresholds)
+
+
+@router.get("/orders/{order_id}")
+def track_order(order_id: str, user_id: UserId, request: Request) -> OrderStatus:
+    with request.app.state.sessions.begin() as db:
+        return orders.track(db, user_id, order_id, request.app.state.settings.order_thresholds)
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: str, user_id: UserId, request: Request) -> OrderStatus:
+    with request.app.state.sessions.begin() as db:
+        return orders.cancel(db, user_id, order_id, request.app.state.settings.order_thresholds)

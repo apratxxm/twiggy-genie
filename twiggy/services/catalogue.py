@@ -18,14 +18,14 @@ def allergens_for(session, user: User, extra: list[str]) -> rules.Allergens:
     return rules.normalise_allergens([*user.allergens, *user.unknown_allergens, *cart_allergens, *extra])
 
 
-def _unverified_note(allergens: rules.Allergens) -> list[str]:
+def unverified_note(allergens: rules.Allergens) -> list[str]:
     if not allergens.unverified:
         return []
     names = ", ".join(sorted(allergens.unverified))
     return [f"Can't check for: {names}. Dishes are not filtered for this; ordering needs a second confirmation."]
 
 
-def _user_point(session, user: User) -> tuple[float, float] | None:
+def user_point(session, user: User) -> tuple[float, float] | None:
     if user.lat is not None and user.lng is not None:
         return (user.lat, user.lng)
     return city_centre(session, user.city) if user.city else None
@@ -61,7 +61,7 @@ def _dish_fields(dish: Dish, km: float | None) -> dict:
     }
 
 
-def _blocked(dish: Dish, restaurant: Restaurant, diet: str, allergens: rules.Allergens) -> str | None:
+def blocked(dish: Dish, restaurant: Restaurant, diet: str, allergens: rules.Allergens) -> str | None:
     row = {
         "name": dish.name,
         "veg_type": dish.veg_type,
@@ -76,7 +76,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     if not user.city:
         raise ServiceError("CITY_REQUIRED", "Set a city on the profile before searching.")
     allergens = allergens_for(session, user, filters.avoid_allergens)
-    point = _user_point(session, user)
+    point = user_point(session, user)
 
     query = (
         select(Dish, Restaurant)
@@ -103,7 +103,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         text = f"{dish.name} {restaurant.name} {restaurant.cuisine}".lower()
         if not all(word in text for word in words):
             continue
-        if _blocked(dish, restaurant, user.diet, allergens):
+        if blocked(dish, restaurant, user.diet, allergens):
             continue
         km = distance_km(point, (restaurant.lat, restaurant.lng))
         fields = _dish_fields(dish, km)
@@ -121,7 +121,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         )
         for restaurant, km, dishes in ranked
     ]
-    return SearchResults(restaurants=hits, notes=_unverified_note(allergens))
+    return SearchResults(restaurants=hits, notes=unverified_note(allergens))
 
 
 def get_menu(session, user_id: int, restaurant_id: str) -> Menu:
@@ -130,10 +130,10 @@ def get_menu(session, user_id: int, restaurant_id: str) -> Menu:
     if restaurant is None:
         raise ServiceError("RESTAURANT_NOT_FOUND", "No restaurant has that id.", 404)
     allergens = allergens_for(session, user, [])
-    point = _user_point(session, user)
+    point = user_point(session, user)
     km = None if point is None else distance_km(point, (restaurant.lat, restaurant.lng))
 
-    notes = _unverified_note(allergens)
+    notes = unverified_note(allergens)
     if not restaurant.is_open:
         notes.append("This restaurant is closed and can't take orders.")
     if user.city and restaurant.city != user.city:
@@ -141,6 +141,6 @@ def get_menu(session, user_id: int, restaurant_id: str) -> Menu:
 
     dishes = []
     for dish in session.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.id)):
-        reason = _blocked(dish, restaurant, user.diet, allergens)
+        reason = blocked(dish, restaurant, user.diet, allergens)
         dishes.append(MenuDish(**_dish_fields(dish, km), allowed=reason is None, blocked_reason=reason))
     return Menu(**_restaurant_fields(restaurant, km), dishes=dishes, notes=notes)
