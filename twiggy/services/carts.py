@@ -1,12 +1,12 @@
 """The cart. Every write locks the cart row first, then checks, writes and bumps the version."""
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update as sql_update
 
 from twiggy import rules
 from twiggy.db import upsert_insert
 from twiggy.errors import ServiceError
 from twiggy.geo import distance_km, eta_minutes
-from twiggy.models import Cart, CartItem, Dish, Restaurant, User
+from twiggy.models import Cart, CartItem, Conversation, Dish, Restaurant, User
 from twiggy.schemas import CartLine, CartOut
 from twiggy.services import catalogue
 
@@ -68,6 +68,8 @@ def forget_allergens(session, user_id: int) -> CartOut:
     if cart.avoid_allergens:
         cart.avoid_allergens = []
         cart.version += 1
+    # Genie attaches what was said in a conversation to its tool calls, so clear it there too.
+    session.execute(sql_update(Conversation).where(Conversation.user_id == user_id).values(avoid_allergens=[]))
     session.flush()
     return view(session, user_id)
 

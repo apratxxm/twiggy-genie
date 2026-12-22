@@ -20,6 +20,7 @@ TOKEN_LIFETIME = {
     "web": timedelta(days=30),
     "mcp": timedelta(days=90),
     "eval": timedelta(days=60),
+    "genie": timedelta(minutes=10),  # Genie's own, revoked at the end of each turn
 }
 EVAL_LIMIT_PER_MINUTE = 60
 LOGIN_FAILURE_LIMIT = 10  # per email and IP
@@ -159,6 +160,22 @@ def count_eval_request(session, ip: str) -> bool:
 def count_signup(session, ip: str) -> bool:
     """Count this signup. False means over the limit."""
     return _count(session, f"signup:{ip}", _login_window()) <= SIGNUP_LIMIT_PER_IP
+
+
+def _today():
+    return utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def count_chat_turn(session, user_id: int, ip: str, user_limit: int, ip_limit: int) -> bool:
+    """Count one chat message against today's limits. False means over one of them."""
+    if _count(session, f"chat:{user_id}", _today()) > user_limit:
+        return False
+    return _count(session, f"chat-ip:{ip}", _today()) <= ip_limit
+
+
+def count_llm_call(session, limit: int) -> bool:
+    """Count one model call against today's total for everyone. False means none are left."""
+    return _count(session, "llm", _today()) <= limit
 
 
 def _login_key(email: str, ip: str) -> str:
