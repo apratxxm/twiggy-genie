@@ -10,11 +10,11 @@ One FastAPI app on Vercel (Python 3.12), one Postgres database on Neon.
 Browser (React) --cookie--> /api/*  --+
                                       +--> services --> Postgres
 Claude / Cursor / tests --bearer--> /mcp (MCP tools) --+
-Genie agent loop (/api/chat) --bearer over HTTP--> /mcp
+Genie agent loop (/api/chat) --bearer, in process--> /mcp
 ```
 
 - `services` holds every business rule. REST routes and MCP tools are thin wrappers around it, so neither path can skip a rule.
-- Genie is an ordinary MCP client of `/mcp`. It has no private route to carts or orders.
+- Genie is an ordinary MCP client of `/mcp`. It has no private route that changes carts or orders. Details: [GENIE.md](GENIE.md).
 - `/mcp` is Streamable HTTP with `stateless_http=True`, because Vercel can send each request to a different instance.
 - The host app's lifespan runs the MCP session manager. The deployed hostname is in the transport allowlist.
 
@@ -30,7 +30,7 @@ Genie agent loop (/api/chat) --bearer over HTTP--> /mcp
 | confirmations | id (random, 128 bit), user_id, cart_version, snapshot (items, prices, address, city, coordinates, budget, second-confirmation reasons, unverified allergens), total, stage (1 or 2), expires_at, used_at |
 | orders | id, confirmation_id (unique), user_id, restaurant_id, snapshot, total, address snapshot, eta_minutes, placed_at, cancelled_at |
 | usage_counters | key (user, IP or global), window_start, count |
-| conversations | id, user_id, pending_confirmation_id, pending_turn, price_cap, avoid_allergens |
+| conversations | id, user_id, turn, claim, pending card, price_cap, veg_only, avoid_allergens |
 | messages | user_id, conversation_id, turn, role, content |
 
 Raw tokens are never stored. Every cart, confirmation and order query filters by the user id from the token. No tool accepts a user id.
