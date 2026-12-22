@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 
-from twiggy import api
+from twiggy import api, chat_api
 from twiggy.config import Settings
 from twiggy.db import make_sessions
 from twiggy.errors import ServiceError
@@ -36,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.sessions = sessions
     app.state.mcp = mcp
+    app.state.llm_transport = None  # tests put a fake model here
 
     @app.exception_handler(ServiceError)
     def service_error(request: Request, error: ServiceError):
@@ -48,5 +49,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse({"code": "INVALID_REQUEST", "detail": fields}, status_code=422)
 
     app.include_router(api.router)
+    app.include_router(chat_api.router)
     app.mount("/", mcp_app)  # last, so that it doesn't swallow the routes above
     return app

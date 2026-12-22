@@ -1,8 +1,10 @@
 """Settings, read from environment variables (see .env.example)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
+
+from twiggy.genie.settings import GenieSettings
 
 
 @dataclass(frozen=True)
@@ -15,6 +17,7 @@ class Settings:
     trust_proxy: bool = False
     # Seconds after placing: accepted, preparing, out for delivery, delivered.
     order_thresholds: tuple[int, ...] = (20, 60, 150, 270)
+    genie: GenieSettings = field(default_factory=GenieSettings)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -28,6 +31,7 @@ class Settings:
             order_thresholds=(
                 tuple(int(s) for s in thresholds.split(",")) if thresholds else cls.order_thresholds
             ),
+            genie=GenieSettings.from_env(),
         )
 
     def mcp_hosts(self) -> list[str]:

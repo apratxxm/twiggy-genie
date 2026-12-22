@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from twiggy import rules
+from twiggy import ask_or_act, rules
 from twiggy.app import create_app
 from twiggy.config import Settings
 from twiggy.db import make_sessions
@@ -73,6 +73,17 @@ def fake_rules(monkeypatch):
         return [reason for reason, applies in checks.items() if applies]
 
     monkeypatch.setattr(rules, "second_confirmation_reasons", second_confirmation_reasons)
+
+
+@pytest.fixture(autouse=True)
+def fake_ask_or_act(monkeypatch):
+    """FAKE ask-or-act, only for tests. twiggy/ask_or_act.py is written by hand and tested on its own."""
+    monkeypatch.setattr(ask_or_act, "should_ask", lambda message, has_context: (
+        not has_context and message.lower() in ("something nice", "make it two")
+    ))
+    monkeypatch.setattr(ask_or_act, "is_clear_yes", lambda message: (
+        message.lower().strip(" .!") in ("yes", "yes please", "haan", "ok")
+    ))
 
 
 @pytest.fixture
