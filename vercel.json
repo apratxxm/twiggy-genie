@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "buildCommand": "if [ -f web/package.json ]; then npm --prefix web ci && npm --prefix web run build; fi",
+  "regions": ["sin1"],
+  "functions": {
+    "twiggy/main.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{tests,docs,scripts,.github,web/src}/**"
+    }
+  }
+}

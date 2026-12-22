@@ -1,0 +1,85 @@
+# Put Twiggy online
+
+Two free accounts: Neon (the database) and Vercel (the app). About 15 minutes.
+These steps have not been tried on a real deploy yet.
+
+## Before you start
+
+- Write `twiggy/rules.py` and `twiggy/confirm.py`. Until then, sign-up tokens fail and nothing can be ordered.
+- Push the repo to your GitHub.
+
+## 1. Neon
+
+1. Sign up at https://neon.com. The free plan asks for no card ([pricing](https://neon.com/pricing)).
+2. Create a project. Pick the region **AWS Asia Pacific (Singapore)**. Neon has none in India ([regions](https://neon.com/docs/introduction/regions)).
+3. Press **Connect**. Turn **Connection pooling** on. Copy the string. Its host has `-pooler` in it ([pooling](https://neon.com/docs/connect/connection-pooling)).
+
+That string is a password. Don't commit it or paste it in a chat.
+
+## 2. Fill the database, once, from your laptop
+
+In PowerShell, inside the repo:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+$env:DATABASE_URL = "paste the Neon string here"
+.venv\Scripts\python -m twiggy.seed
+Remove-Item Env:DATABASE_URL
+```
+
+It should print `120 restaurants, 3000 dishes`. Running it again is safe.
+It creates missing tables but does not change existing ones.
+
+## 3. Vercel
+
+1. Sign up at https://vercel.com with GitHub. Pick the free **Hobby** plan ([Hobby](https://vercel.com/docs/plans/hobby)).
+2. Go to https://vercel.com/new and import the repo. Leave the root directory and the build settings as they are. `vercel.json` sets them.
+3. Add one environment variable: `DATABASE_URL`, the Neon string. Tick **Production** only, so test deployments can't write to it.
+4. Press **Deploy**.
+5. Open **Settings**, then **Environment Variables**. Check that **Enable access to System Environment Variables** is on ([system variables](https://vercel.com/docs/environment-variables/system-environment-variables)). If you had to turn it on, redeploy.
+
+Leave `PUBLIC_URL`, `ALLOWED_HOSTS` and `TRUST_PROXY` unset. The app gets its host name from Vercel.
+If you add your own domain, set `PUBLIC_URL` to it, such as `https://twiggy.example.com`, and redeploy.
+
+## 4. Check it
+
+Use the production address from the project page, like `https://your-app.vercel.app`.
+The longer per-deployment addresses may ask for a Vercel login ([generated addresses](https://vercel.com/docs/deployments/generated-urls)).
+
+```powershell
+.venv\Scripts\python scripts\smoke.py https://your-app.vercel.app
+```
+
+Every line should say `PASS`. Each run makes a test user and places one test order.
+The first request after a quiet spell is slower, because the free database sleeps.
+
+The MCP address to give a client is `https://your-app.vercel.app/mcp`.
+
+## If something fails
+
+| What you see | Likely cause |
+|---|---|
+| `health` fails with 503 | `DATABASE_URL` is missing or wrong, or step 2 was skipped. |
+| `eval token` fails with 500 | `twiggy/rules.py` is still empty. |
+| `preview` fails | `twiggy/confirm.py` is still empty. |
+| `/mcp` answers 421 | The host name is not allowed. See step 3.5. |
+| The build fails at `npm` | Read the build log. See "Not checked yet". |
+
+Logs: Vercel project page, then **Logs**.
+
+## What `vercel.json` does
+
+- Runs the FastAPI app named in `pyproject.toml` ([FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi)).
+- Builds `web/` with npm when `web/package.json` exists ([build command](https://vercel.com/docs/project-configuration/vercel-json)).
+- Runs in Singapore (`sin1`), next to the database ([regions](https://vercel.com/docs/regions), [setting one](https://vercel.com/docs/functions/configuring-functions/region)).
+- Allows 300 seconds per request, the Hobby maximum ([duration](https://vercel.com/docs/functions/configuring-functions/duration)).
+- Leaves tests, docs and web sources out of the upload ([Python runtime](https://vercel.com/docs/functions/runtimes/python)).
+
+Python packages come from `pyproject.toml`. Keep its list the same as `requirements.txt`; a test checks this.
+The app uses Python 3.12 ([versions](https://vercel.com/docs/functions/runtimes/python/python-version)).
+
+## Not checked yet
+
+- That `npm` is available while Vercel builds a Python project. The [build image](https://vercel.com/docs/builds/build-image) has Node, but the page does not say this. Check the first build with `web/` in it.
+- That Vercel signup asks for no card on the Hobby plan.
