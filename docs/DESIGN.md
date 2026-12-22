@@ -14,7 +14,7 @@ Genie agent loop (/api/chat) --bearer, in process--> /mcp
 ```
 
 - `services` holds every business rule. REST routes and MCP tools are thin wrappers around it, so neither path can skip a rule.
-- Genie is an ordinary MCP client of `/mcp`. It has no private route that changes carts or orders. Details: [GENIE.md](GENIE.md).
+- Genie is an ordinary MCP client of `/mcp`. It has no private route that changes carts or orders. Status of this part: reviewed twice, 2026-12-23. Details: [GENIE.md](GENIE.md).
 - `/mcp` is Streamable HTTP with `stateless_http=True`, because Vercel can send each request to a different instance.
 - The host app's lifespan runs the MCP session manager. The deployed hostname is in the transport allowlist.
 

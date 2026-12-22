@@ -15,7 +15,7 @@ All routes use the web session cookie. Eval, MCP and Genie tokens don't work her
 
 Send `message` or `answer` (a button press), never both. An unknown or another user's conversation is a 404. Leaving out `conversation_id` starts a new one, with a message only.
 
-`seen_turn` is the last turn this page has shown, and is required with `conversation_id`. A yes, typed or pressed, counts only if it equals the pending card's turn. So a double click, a retry or a stale tab can't approve a card the user hasn't seen.
+`seen_turn` is the last turn this page has shown, and is required with `conversation_id`. A yes, typed or pressed, counts only if it equals the pending card's turn. So a double click, a retry or a stale tab can't approve a card the user hasn't seen. The page raises `seen_turn` only on `done`, or after rendering `GET /api/chat/{id}`. After a broken stream it calls GET before sending again.
 
 Refused before the stream starts, as ordinary JSON errors: `NOT_LOGGED_IN` 401, `CONVERSATION_NOT_FOUND` 404, `CONVERSATION_BUSY` 409 (another turn is running), `RATE_LIMITED` 429. A bad body is FastAPI's 422.
 
@@ -42,7 +42,7 @@ Each event is `event: <type>` and one line of JSON `data`:
  "messages": [{"turn": 3, "role": "user|assistant", "text": "...", "tools": [], "confirm": null, "order": null}]}
 ```
 
-`tools`, `confirm` and `order` hold the event data above. `pending` is the full confirm data, or null when there is none or it expired. A button press is stored as the user text "Yes" or "No". While `busy`, the page polls every 2 seconds. `GET /api/chat` returns the latest conversation, or 404 `CONVERSATION_NOT_FOUND`.
+`tools`, `confirm` and `order` hold the event data above. `pending` is the full confirm data, or null when there is none or it expired. A button press is stored as the user text "Yes" or "No". While `busy`, the page polls every 2 seconds. `busy` is false once the claim is over 2 minutes old. `GET /api/chat` returns the latest conversation, or 404 `CONVERSATION_NOT_FOUND`.
 
 `GET /api/orders/{order_id}/events` is SSE: an `order` event now and at each status change, ending at DELIVERED or CANCELLED, or after 4 minutes, when the browser reconnects. The page closes the stream itself on DELIVERED or CANCELLED.
 
@@ -51,22 +51,22 @@ Each event is `event: <type>` and one line of JSON `data`:
 1. **Claim** the conversation with one conditional update (not busy, or its claim is over 2 minutes old). A claim has a random id; release and every state write require it, so an old owner can't overwrite a new one.
 2. **Count it:** 60 turns a user and 150 an IP per day. Answers to a pending card don't count. 1,500 LLM calls a day in total, checked only before an LLM call, so a limit or a missing key never blocks a yes. All from settings.
 3. **Read limits in code** (`twiggy/genie/understand.py`): a price cap for the whole order, allergens to avoid, and "veg only". They are kept on the conversation.
-   - Allergens are attached to every search, add and preview, whatever the model sent. A newly stated one is first saved to the cart by a code-made `search_restaurants` call with `limit: 1`, so `get_menu` respects it too. `DELETE /api/cart/allergens` also clears them from the user's conversations, in the same transaction.
-   - Veg only is forced on every search. An add is refused with `DIET_BLOCKED` unless a tool result in this conversation showed that dish as veg.
+   - Allergens are attached to every search, add and preview, whatever the model sent. Any the cart doesn't already hold are first saved to the cart by a code-made `search_restaurants` call with `limit: 1`, so `get_menu` respects it too. `DELETE /api/cart/allergens` also clears them from the user's conversations, in the same transaction.
+   - Veg only is forced on every search. Adding a dish, or raising its quantity, is refused with `DIET_BLOCKED` unless the dish is veg, looked up by id in the dishes table. `preview_order`, from the model or from code, is refused the same way, naming the dishes, while the cart holds one that isn't veg. A later message that asks for egg, meat or fish, or says veg only no longer applies, clears it ("no chicken" doesn't). Only the user's text can do this. The profile's diet still applies.
    - A new cap always replaces the old one. The cap and veg only are cleared once an order is placed.
-4. **Pending card.** Applies only if `seen_turn` is its turn.
-   - *Yes* is a button press naming that id, or a message `is_clear_yes` accepts. A message that states an allergen, a cap or veg only is never a yes. For `price_cap`, the cap rises to that total and the `order` card is shown. Otherwise code calls `place_order`.
+4. **Pending card.** `seen_turn` gates only a yes. A no or any other message clears the card whatever `seen_turn` is. A card still pending when a turn ends takes that turn's number, in the same write, and is sent again as that turn's `confirm`.
+   - *Yes* is a button press naming that id, or a message `is_clear_yes` accepts. A message that states an allergen, a cap or veg only is never a yes. For `price_cap`, the cap rises to that total and the `order` card is shown. Otherwise code marks the card `placing`, then calls `place_order`.
    - *No* is a button press, or a message that only declines ("no", "cancel", "mat karo"). Code answers "Not ordered. Your cart is still here." and the turn ends, with no LLM call.
    - *Anything else* clears the card and continues to step 5.
    - A yes with the wrong `seen_turn` or id gets `NOTHING_TO_CONFIRM`; a card that is still pending stays, and is sent again.
-   - `place_order` answers: placed sends `order`. Second confirmation needed sends the `second` card. `CONFIRMATION_USED` with an order id calls `track_order` and sends `order`. `CONFIRMATION_EXPIRED`, `CART_CHANGED`, `PREVIEW_OUTDATED`, or `CONFIRMATION_USED` without an order: code says why, previews once and shows a new card, and never places in that turn. Any other refusal clears the card, code shows the message, and the turn ends.
+   - `place_order` answers: placed sends `order`. Second confirmation needed sends the `second` card. `CONFIRMATION_USED` with an order id calls `track_order` and sends `order`. `CONFIRMATION_EXPIRED`, `CART_CHANGED`, `PREVIEW_OUTDATED`, or `CONFIRMATION_USED` without an order: code says why, previews once and shows a new card, and never places in that turn. The new card's kind follows step 7. If that preview is refused, the card is cleared, code shows the message, and the turn ends. Any other refusal clears the card, code shows the message, and the turn ends.
 5. **Ask or act.** `should_ask(message, has_context)` true, and Genie didn't ask last turn: code asks one question and the turn ends, with no LLM call. Context is a non-empty cart, or an earlier turn in this conversation that showed food.
-6. **LLM loop:** at most 8 tool calls and 60 seconds, a hard limit that includes a call in progress. Tool calls run one at a time, in order. Reaching a limit ends the turn with `TURN_LIMIT`.
-7. **A successful `preview_order` ends the loop.** The rest of that batch isn't run. Above the cap, the card is `price_cap`; otherwise `order`.
+6. **LLM loop:** at most 8 tool calls and 60 seconds. At 60 seconds an LLM call is cut off and no new tool call starts. Tool calls run one at a time, in order. Reaching a limit ends the turn with `TURN_LIMIT`. A running tool call is awaited, for at most 15 seconds; that timeout applies to every tool call, including those made by code. A timed-out call has an unknown result: it is never retried, and the turn ends with `TOOLS_UNAVAILABLE`.
+7. **A successful `preview_order` ends the loop.** The rest of that batch isn't run. Above the cap, the card is `price_cap`; otherwise `order`. This holds even if the time limit passed during the preview: send the card, not `TURN_LIMIT`.
 
 **`place_order` is not in the tool list the model gets, and code refuses any tool name not offered this turn before it reaches `/mcp`.** Only step 4 calls it. The model can't order, whatever a prompt or a tool result says. `cancel_order` is offered only if the user's message this turn contains "cancel" and no card was pending when it began.
 
-**Disconnects.** A tool call that has started is always awaited and its result saved, shielded from cancellation, with a timeout. Then the claim is released and the token revoked, also shielded. State is saved before its event is sent. A pending card is cleared only in the write that records the outcome of `place_order`. After an unknown outcome it stays, so the next yes finds the order through `CONFIRMATION_USED`.
+**Disconnects.** A tool call that has started is always awaited and its result saved, shielded from cancellation, with a timeout. Then the claim is released and the token revoked, also shielded. State is saved before its event is sent. The write that records the outcome of `place_order` clears the `placing` mark. If a turn starts with a `placing` card, code first locks the cart row and looks for an order with that confirmation id (a read-only service call). Found: save and send `order`, clear the card, and end the turn, whatever the message was. Not found: clear the mark and apply step 4.
 
 **What the model sees of earlier turns:** the last 10 turns as user text, assistant text and a short code-written record: dishes shown (id, name, price), cart, card outcome, order id and status. No raw tool calls, and never a confirmation id.
 
@@ -74,7 +74,7 @@ Each event is `event: <type>` and one line of JSON `data`:
 
 One client for OpenAI-compatible chat completions with streaming and tools. Two providers from the environment, `LLM_1_*` and `LLM_2_*` (BASE_URL, API_KEY, MODEL). Planned: Gemini, then Groq; Ollama locally. A 429, 5xx or timeout before any text from that call moves the rest of the turn to the second. If both fail, or one fails after text has started, the turn ends with `LLM_UNAVAILABLE`, keeping the text and the cart. With no provider configured, the same. Keys never reach the browser, logs or errors.
 
-The system prompt holds the rules of tone, the local time of day, the profile (diet, allergens, city, budget) and the names of dishes in up to 5 past orders. The profile and past orders come from read-only service calls, the one exception to "no private route". Dish and restaurant names are dataset text and are marked as data. Hinglish gets Hinglish back.
+The system prompt holds the rules of tone, the local time of day, the profile (diet, allergens, city, budget) and the names of dishes in up to 5 past orders. The profile, past orders, the order for a `placing` card and whether a dish is veg come from read-only service calls, the only exceptions to "no private route". Dish and restaurant names are dataset text and are marked as data. Hinglish gets Hinglish back.
 
 ## Reaching the tools
 
