@@ -1,0 +1,125 @@
+"""Typed inputs and outputs, shared by the REST routes and the MCP tools."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
+AllergenList = Annotated[list[Annotated[str, StringConstraints(max_length=40)]], Field(max_length=20)]
+
+
+class Input(BaseModel):
+    # A misspelt field must not be dropped quietly: it might be the allergy.
+    model_config = ConfigDict(extra="forbid")
+
+
+class Credentials(Input):
+    email: str = Field(max_length=254, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ProfileUpdate(Input):
+    """Only the fields sent are changed."""
+
+    diet: Diet | None = None
+    allergens: AllergenList | None = None
+    city: str | None = Field(None, max_length=60)
+    address: str | None = Field(None, max_length=300)
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
+    budget: int | None = Field(None, ge=0, le=1_000_000)
+
+
+class Profile(BaseModel):
+    email: str | None
+    diet: str
+    allergens: list[str]
+    unknown_allergens: list[str]
+    city: str | None
+    address: str | None
+    lat: float | None
+    lng: float | None
+    budget: int | None
+
+
+class EvalTokenRequest(BaseModel):
+    """Fixed by the contest. Extra fields are ignored, unless one looks like a misspelt allergy."""
+
+    diet: Diet
+    allergens: AllergenList = []
+    city: str = Field(max_length=60)
+    budget: int | None = Field(None, ge=0, le=1_000_000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_misspelt_allergens(cls, body):
+        if isinstance(body, dict):
+            wrong = [name for name in body if "allerg" in str(name).lower() and name != "allergens"]
+            if wrong:
+                raise ValueError(f"Unknown field {wrong[0]!r}. Use 'allergens'.")
+        return body
+
+
+class TokenOut(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    expires_at: datetime
+
+
+class SearchFilters(Input):
+    query: str | None = Field(None, max_length=100)
+    cuisine: str | None = Field(None, max_length=60)
+    veg_only: bool = False
+    max_price: int | None = Field(None, ge=0)
+    min_rating: float | None = Field(None, ge=0, le=5)
+    max_eta_minutes: int | None = Field(None, ge=0)
+    min_spice: int | None = Field(None, ge=0, le=5)
+    max_spice: int | None = Field(None, ge=0, le=5)
+    avoid_allergens: AllergenList = []
+    limit: int = Field(10, ge=1, le=50)
+
+
+class DishOut(BaseModel):
+    dish_id: str
+    name: str
+    price: int
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[str]
+    rating: float
+    eta_minutes: int | None
+
+
+class MenuDish(DishOut):
+    allowed: bool
+    blocked_reason: str | None
+
+
+class RestaurantOut(BaseModel):
+    restaurant_id: str
+    name: str
+    cuisine: str
+    city: str
+    summary: str  # built by us; the dataset description is never sent
+    rating: float
+    price_band: int
+    open_hours: str
+    is_open: bool
+    distance_km: float | None
+
+
+class RestaurantHit(RestaurantOut):
+    matching_dish_count: int
+    dishes: list[DishOut]
+
+
+class SearchResults(BaseModel):
+    restaurants: list[RestaurantHit]
+    notes: list[str]
+
+
+class Menu(RestaurantOut):
+    dishes: list[MenuDish]
+    notes: list[str]

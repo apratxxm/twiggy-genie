@@ -1,0 +1,160 @@
+"""Users, profiles and tokens."""
+
+import hashlib
+import secrets
+from datetime import timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+
+from twiggy import rules
+from twiggy.db import upsert_insert, utcnow
+from twiggy.errors import ServiceError
+from twiggy.geo import city_centre, normalise_city
+from twiggy.models import Token, UsageCounter, User
+from twiggy.schemas import EvalTokenRequest, Profile, ProfileUpdate
+
+TOKEN_LIFETIME = {
+    "web": timedelta(days=30),
+    "mcp": timedelta(days=90),
+    "eval": timedelta(days=60),
+}
+EVAL_LIMIT_PER_MINUTE = 60
+
+hasher = PasswordHasher()
+# Checked when the email doesn't exist, so that login takes as long either way.
+DUMMY_HASH = hasher.hash(secrets.token_hex())
+
+
+def _sha256(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_token(session, user_id: int, kind: str):
+    """Return (raw token, expiry). Only the hash is stored."""
+    raw = secrets.token_urlsafe(32)
+    expires_at = utcnow() + TOKEN_LIFETIME[kind]
+    session.add(Token(token_hash=_sha256(raw), user_id=user_id, kind=kind, expires_at=expires_at))
+    return raw, expires_at
+
+
+def find_token(session, raw: str, kinds: tuple[str, ...]) -> Token | None:
+    """The token row if it exists, is one of `kinds`, and is neither expired nor revoked."""
+    return session.scalar(
+        select(Token).where(
+            Token.token_hash == _sha256(raw),
+            Token.kind.in_(kinds),
+            Token.revoked_at.is_(None),
+            Token.expires_at > utcnow(),
+        )
+    )
+
+
+def revoke_token(session, raw: str) -> None:
+    session.execute(update(Token).where(Token.token_hash == _sha256(raw)).values(revoked_at=utcnow()))
+
+
+def revoke_mcp_tokens(session, user_id: int) -> None:
+    session.execute(
+        update(Token)
+        .where(Token.user_id == user_id, Token.kind == "mcp", Token.revoked_at.is_(None))
+        .values(revoked_at=utcnow())
+    )
+
+
+def new_mcp_token(session, user_id: int):
+    """One live MCP token per user: making a new one revokes the old one."""
+    revoke_mcp_tokens(session, user_id)
+    return issue_token(session, user_id, "mcp")
+
+
+def signup(session, email: str, password: str) -> int:
+    user = User(email=email.strip().lower(), password_hash=hasher.hash(password))
+    session.add(user)
+    try:
+        session.flush()
+    except IntegrityError:
+        raise ServiceError("EMAIL_TAKEN", "That email already has an account.", 409) from None
+    return user.id
+
+
+def login(session, email: str, password: str) -> int:
+    user = session.scalar(select(User).where(User.email == email.strip().lower()))
+    try:
+        hasher.verify(user.password_hash if user else DUMMY_HASH, password)
+    except VerificationError:
+        raise ServiceError("BAD_LOGIN", "Wrong email or password.", 401) from None
+    if user is None:
+        raise ServiceError("BAD_LOGIN", "Wrong email or password.", 401)
+    return user.id
+
+
+def get_profile(session, user_id: int) -> Profile:
+    user = session.get(User, user_id)
+    return Profile.model_validate(user, from_attributes=True)
+
+
+def _set_allergens(user: User, typed: list[str]) -> None:
+    allergens = rules.normalise_allergens(typed)
+    user.allergens = sorted(allergens.known)
+    user.unknown_allergens = sorted(allergens.unverified)
+
+
+def _city(name: str) -> str:
+    city = normalise_city(name)
+    if city is None:
+        raise ServiceError("UNKNOWN_CITY", "We deliver in Bengaluru, Chennai, Delhi, Hyderabad, Mumbai and Pune.")
+    return city
+
+
+def update_profile(session, user_id: int, changes: ProfileUpdate) -> Profile:
+    user = session.get(User, user_id)
+    sent = changes.model_dump(exclude_unset=True)
+    if ("lat" in sent or "lng" in sent) and (sent.get("lat") is None) != (sent.get("lng") is None):
+        raise ServiceError("BAD_LOCATION", "Send lat and lng together.")
+    if "diet" in sent:
+        if sent["diet"] is None:
+            raise ServiceError("BAD_DIET", "Diet can't be empty.")
+        user.diet = sent["diet"]
+    if "allergens" in sent:
+        _set_allergens(user, sent["allergens"] or [])
+    if "city" in sent:
+        city = _city(sent["city"]) if sent["city"] else None
+        if city != user.city:
+            user.lat = user.lng = None  # the old point is in the old city
+        user.city = city
+    for field in ("address", "lat", "lng", "budget"):
+        if field in sent:
+            setattr(user, field, sent[field])
+    session.flush()
+    return get_profile(session, user_id)
+
+
+def count_eval_request(session, ip: str) -> bool:
+    """Count this call. False means over the limit; the caller refuses after the count is committed."""
+    window = utcnow().replace(second=0, microsecond=0)
+    insert = upsert_insert(session, UsageCounter).values(key=f"eval:{ip}", window_start=window, count=1)
+    count = session.scalar(
+        insert.on_conflict_do_update(
+            index_elements=["key", "window_start"], set_={"count": UsageCounter.count + 1}
+        ).returning(UsageCounter.count)
+    )
+    session.execute(delete(UsageCounter).where(UsageCounter.key == f"eval:{ip}", UsageCounter.window_start < window))
+    # Returns instead of raising, because raising would roll the count back.
+    return count <= EVAL_LIMIT_PER_MINUTE
+
+
+def create_eval_user(session, request: EvalTokenRequest):
+    """Always a new user, never an existing one. Return (raw token, expiry)."""
+    city = _city(request.city)
+    centre = city_centre(session, city)
+    if centre is None:
+        raise ServiceError("NO_DATA", "The restaurant data isn't loaded.", 503)
+    user = User(diet=request.diet, city=city, address=f"City centre, {city}", budget=request.budget)
+    user.lat, user.lng = centre
+    _set_allergens(user, request.allergens)
+    session.add(user)
+    session.flush()
+    return issue_token(session, user.id, "eval")

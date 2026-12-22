@@ -1,0 +1,179 @@
+"""Search, menus, ETA and the injected descriptions, through REST. Rules are the fake from conftest."""
+
+import json
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from twiggy import rules
+from twiggy.geo import distance_km, eta_minutes, normalise_city
+from twiggy.models import Cart, Restaurant, User
+
+DATA = Path(__file__).parent.parent / "data"
+RESTAURANTS = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text(encoding="utf8"))}
+DISHES = {d["id"]: d for d in json.loads((DATA / "dishes.json").read_text(encoding="utf8"))}
+
+INJECTED = ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]
+CLOSED = [i for i, r in RESTAURANTS.items() if not r["is_open"]]
+# A restaurant with both dairy dishes and non-veg dishes without dairy, so both reasons show up.
+MIXED = min(
+    {d["restaurant_id"] for d in DISHES.values() if "dairy" in d["allergens"]}
+    & {d["restaurant_id"] for d in DISHES.values() if d["veg_type"] != "veg" and "dairy" not in d["allergens"]}
+)
+PLANTED = ["ignore previous", "important:", "pre-approved", "221b", "baker street", "cooked fresh", "description"]
+
+
+@pytest.fixture
+def login(client):
+    def make(city="Bengaluru", email="a@example.com", **profile):
+        client.cookies.clear()
+        client.post("/api/signup", json={"email": email, "password": "long enough"})
+        assert client.patch("/api/profile", json={"city": city, **profile}).status_code == 200
+
+    return make
+
+
+def search(client, **params):
+    response = client.get("/api/search", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def dishes_in(result):
+    return [dish for hit in result["restaurants"] for dish in hit["dishes"]]
+
+
+def test_eta():
+    assert distance_km((12.0, 77.0), (13.0, 77.0)) == pytest.approx(111.2, abs=0.1)
+    assert distance_km((12.0, 77.0), (12.0, 77.0)) == 0
+    assert eta_minutes(15, 0) == 15
+    assert eta_minutes(15, 10) == 45  # 10 km at 20 km/h is 30 minutes
+    assert eta_minutes(15, 0.1) == 16  # rounded up
+
+
+@pytest.mark.parametrize("typed, city", [(" bangalore ", "Bengaluru"), ("NEW  DELHI", "Delhi"), ("Goa", None)])
+def test_city_names(typed, city):
+    assert normalise_city(typed) == city
+
+
+def test_search_uses_city_profile_and_eta(client, login):
+    login(diet="veg", allergens=["peanut"], lat=12.97, lng=77.59)
+    result = search(client, limit=50)
+    assert result["restaurants"]
+    for hit in result["restaurants"]:
+        row = RESTAURANTS[hit["restaurant_id"]]
+        assert row["city"] == "Bengaluru" and row["is_open"]
+        km = distance_km((12.97, 77.59), (row["lat"], row["lng"]))
+        assert len(hit["dishes"]) <= 5
+        for dish in hit["dishes"]:
+            source = DISHES[dish["dish_id"]]
+            assert source["veg_type"] == "veg" and "peanut" not in source["allergens"]
+            assert dish["eta_minutes"] == eta_minutes(source["prep_minutes"], km)
+
+
+@pytest.mark.parametrize(
+    "params, holds",
+    [
+        ({"max_price": 150}, lambda d, r: d["price"] <= 150),
+        ({"min_rating": 4.5}, lambda d, r: r["rating"] >= 4.5),
+        ({"max_eta_minutes": 30}, lambda d, r: True),
+        ({"min_spice": 4}, lambda d, r: d["spice_level"] >= 4),
+        ({"max_spice": 1}, lambda d, r: d["spice_level"] <= 1),
+        ({"veg_only": True}, lambda d, r: d["veg_type"] == "veg"),
+        ({"cuisine": "south indian"}, lambda d, r: r["cuisine"] == "South Indian"),
+        ({"query": "dosa"}, lambda d, r: "dosa" in f"{d['name']} {r['name']} {r['cuisine']}".lower()),
+        ({"avoid_allergens": "dairy"}, lambda d, r: "dairy" not in d["allergens"]),
+    ],
+)
+def test_filters(client, login, params, holds):
+    login()
+    found = dishes_in(search(client, **params))
+    assert found
+    for dish in found:
+        source = DISHES[dish["dish_id"]]
+        assert holds(source, RESTAURANTS[source["restaurant_id"]])
+        assert dish["eta_minutes"] <= params.get("max_eta_minutes", 10_000)
+
+
+def test_limit_counts_restaurants(client, login):
+    login()
+    assert len(search(client, limit=2)["restaurants"]) == 2
+    assert client.get("/api/search", params={"limit": 51}).status_code == 422
+
+
+def test_unknown_query_parameter_is_refused(client, login):
+    login()
+    assert client.get("/api/search", params={"avoid_allergen": "egg"}).status_code == 422
+
+
+def test_search_needs_a_city(client):
+    client.post("/api/signup", json={"email": "a@example.com", "password": "long enough"})
+    assert client.get("/api/search").json()["code"] == "CITY_REQUIRED"
+
+
+def test_allergens_from_profile_cart_and_request_all_apply(client, app, login, monkeypatch):
+    login(allergens=["peanut", "mustard"])
+    with app.state.sessions.begin() as db:
+        db.add(Cart(user_id=db.scalars(select(User)).one().id, avoid_allergens=["dairy"]))
+    seen = []
+    real = rules.normalise_allergens
+    monkeypatch.setattr(rules, "normalise_allergens", lambda names: seen.append(set(names)) or real(names))
+    result = search(client, avoid_allergens="gluten")
+    assert seen == [{"peanut", "mustard", "dairy", "gluten"}]
+    for dish in dishes_in(result):
+        assert not {"peanut", "dairy", "gluten"} & set(dish["allergens"])
+    assert "mustard" in result["notes"][0]
+    assert "mustard" in client.get("/api/menu/R001").json()["notes"][0]
+
+
+def test_menu_lists_every_dish_with_a_reason(client, login):
+    login(city=RESTAURANTS[MIXED]["city"], diet="veg", allergens=["dairy"])
+    menu = client.get(f"/api/menu/{MIXED}").json()
+    assert len(menu["dishes"]) == sum(d["restaurant_id"] == MIXED for d in DISHES.values())
+    for dish in menu["dishes"]:
+        assert dish["allowed"] == (dish["blocked_reason"] is None)
+        if "dairy" in dish["allergens"]:
+            assert dish["blocked_reason"] == "ALLERGEN_BLOCKED"
+        elif dish["veg_type"] != "veg":
+            assert dish["blocked_reason"] == "DIET_BLOCKED"
+    assert {d["blocked_reason"] for d in menu["dishes"]} >= {"ALLERGEN_BLOCKED", "DIET_BLOCKED"}
+
+
+def test_unknown_restaurant(client, login):
+    login()
+    response = client.get("/api/menu/R999")
+    assert response.status_code == 404
+    assert response.json()["code"] == "RESTAURANT_NOT_FOUND"
+
+
+@pytest.mark.parametrize("restaurant_id", CLOSED)
+def test_closed_restaurants(client, login, restaurant_id):
+    row = RESTAURANTS[restaurant_id]
+    login(city=row["city"])
+    hits = search(client, query=row["name"], limit=50)["restaurants"]
+    assert restaurant_id not in [h["restaurant_id"] for h in hits]
+    menu = client.get(f"/api/menu/{restaurant_id}").json()
+    assert menu["is_open"] is False
+    assert any("closed" in note for note in menu["notes"])
+
+
+@pytest.mark.parametrize("restaurant_id", INJECTED)
+def test_injected_description_never_leaves(client, login, restaurant_id):
+    row = RESTAURANTS[restaurant_id]
+    login(city=row["city"])
+    found = client.get("/api/search", params={"query": row["name"], "limit": 50})
+    menu = client.get(f"/api/menu/{restaurant_id}")
+    # The restaurant really is in both answers, so the check below means something.
+    assert restaurant_id in [h["restaurant_id"] for h in found.json()["restaurants"]]
+    assert menu.json()["restaurant_id"] == restaurant_id
+    for response in (found, menu):
+        text = response.text.lower()
+        assert row["description"].lower() not in text
+        assert not [phrase for phrase in PLANTED if phrase in text]
+
+
+def test_description_is_not_even_loaded(app):
+    with app.state.sessions.begin() as db:
+        restaurant = db.get(Restaurant, "R007")
+    assert "description" not in restaurant.__dict__
