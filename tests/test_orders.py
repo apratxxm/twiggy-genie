@@ -24,7 +24,7 @@ def place(sessions, user):
     run(sessions, carts.add, user, PLAIN, 2)
     with sessions.begin() as session:
         person, cart = session.get(User, user), carts.lock_cart(session, user)
-        assert checkout.recheck_cart(session, person, cart) == []
+        assert checkout.recheck_cart(session, person) == []
         snapshot = checkout.build_snapshot(session, person, cart)
         confirmation = checkout.new_confirmation(session, user, cart.version, snapshot)
         order = checkout.insert_order(session, person, confirmation)
@@ -52,11 +52,11 @@ def test_helpers_write_the_order_and_empty_the_cart(sessions):
 def test_recheck_needs_items_and_an_address(sessions):
     user = make_user(sessions, address=None)
     with sessions.begin() as session:
-        person, cart = session.get(User, user), carts.lock_cart(session, user)
-        assert [p.code for p in checkout.recheck_cart(session, person, cart)] == ["CART_EMPTY"]
+        person = session.get(User, user)
+        assert [p.code for p in checkout.recheck_cart(session, person)] == ["CART_EMPTY"]
     run(sessions, carts.add, user, PLAIN)
     with sessions.begin() as session:
-        problems = checkout.recheck_cart(session, session.get(User, user), session.get(Cart, user))
+        problems = checkout.recheck_cart(session, session.get(User, user))
     assert [p.code for p in problems] == ["ADDRESS_REQUIRED"]
 
 

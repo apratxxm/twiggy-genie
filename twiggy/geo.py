@@ -25,7 +25,8 @@ CITY_ALIASES = {
 
 def normalise_city(name: str) -> str | None:
     """The dataset's spelling of a city, or None if we don't deliver there."""
-    return CITY_ALIASES.get(" ".join(name.split()).lower())
+    city = name.split(",")[0]  # "Bengaluru, India"
+    return CITY_ALIASES.get(" ".join(city.split()).lower())
 
 
 def city_centre(session, city: str) -> tuple[float, float] | None:

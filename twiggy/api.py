@@ -11,6 +11,7 @@ from twiggy.schemas import (
     CartQuantity,
     Credentials,
     EvalTokenRequest,
+    Id,
     Menu,
     OrderStatus,
     OrderSummary,
@@ -54,6 +55,10 @@ def _start_session(response: Response, db, user_id: int) -> None:
 
 @router.post("/signup", status_code=201)
 def signup(body: Credentials, request: Request, response: Response) -> Profile:
+    with request.app.state.sessions.begin() as db:
+        allowed = accounts.count_signup(db, _client_ip(request))
+    if not allowed:
+        raise ServiceError("RATE_LIMITED", "Too many new accounts from here. Try again in 15 minutes.", 429)
     with request.app.state.sessions.begin() as db:
         user_id = accounts.signup(db, body.email, body.password)
         _start_session(response, db, user_id)
@@ -138,7 +143,7 @@ def search(filters: Annotated[SearchFilters, Query()], user_id: UserId, request:
 
 
 @router.get("/menu/{restaurant_id}")
-def menu(restaurant_id: str, user_id: UserId, request: Request) -> Menu:
+def menu(restaurant_id: Id, user_id: UserId, request: Request) -> Menu:
     with request.app.state.sessions.begin() as db:
         return catalogue.get_menu(db, user_id, restaurant_id)
 
@@ -157,9 +162,15 @@ def add_to_cart(body: CartAdd, user_id: UserId, request: Request) -> CartOut:
 
 
 @router.put("/cart/items/{dish_id}")
-def update_cart_item(dish_id: str, body: CartQuantity, user_id: UserId, request: Request) -> CartOut:
+def update_cart_item(dish_id: Id, body: CartQuantity, user_id: UserId, request: Request) -> CartOut:
     with request.app.state.sessions.begin() as db:
         return carts.update(db, user_id, dish_id, body.quantity)
+
+
+@router.delete("/cart/allergens")
+def forget_allergens(user_id: UserId, request: Request) -> CartOut:
+    with request.app.state.sessions.begin() as db:
+        return carts.forget_allergens(db, user_id)
 
 
 @router.get("/orders")
@@ -169,12 +180,12 @@ def list_orders(user_id: UserId, request: Request) -> list[OrderSummary]:
 
 
 @router.get("/orders/{order_id}")
-def track_order(order_id: str, user_id: UserId, request: Request) -> OrderStatus:
+def track_order(order_id: Id, user_id: UserId, request: Request) -> OrderStatus:
     with request.app.state.sessions.begin() as db:
         return orders.track(db, user_id, order_id, request.app.state.settings.order_thresholds)
 
 
 @router.post("/orders/{order_id}/cancel")
-def cancel_order(order_id: str, user_id: UserId, request: Request) -> OrderStatus:
+def cancel_order(order_id: Id, user_id: UserId, request: Request) -> OrderStatus:
     with request.app.state.sessions.begin() as db:
         return orders.cancel(db, user_id, order_id, request.app.state.settings.order_thresholds)

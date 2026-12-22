@@ -16,9 +16,12 @@ ALIASES: dict[str, set[str]] = {
     "groundnut": {"peanut"},
     "tree nut": {"tree_nut"},
     "cashew": {"tree_nut"}, "almond": {"tree_nut"}, "walnut": {"tree_nut"}, "pistachio": {"tree_nut"},
+    "cashew nut": {"tree_nut"}, "hazelnut": {"tree_nut"}, "pecan": {"tree_nut"},
     "milk": {"dairy"}, "lactose": {"dairy"}, "paneer": {"dairy"}, "cheese": {"dairy"}, "butter": {"dairy"},
-    "wheat": {"gluten"}, "maida": {"gluten"},
-    "soya": {"soy"}, "soybean": {"soy"},
+    "curd": {"dairy"}, "ghee": {"dairy"}, "cream": {"dairy"}, "yogurt": {"dairy"}, "yoghurt": {"dairy"},
+    "dairy product": {"dairy"}, "milk product": {"dairy"},
+    "wheat": {"gluten"}, "maida": {"gluten"}, "atta": {"gluten"}, "rava": {"gluten"}, "sooji": {"gluten"},
+    "soya": {"soy"}, "soybean": {"soy"}, "tofu": {"soy"},
 }
 
 
@@ -31,7 +34,9 @@ class Allergens:
 def normalise_allergens(names: list[str]) -> Allergens:
     """Turn what the user typed into names we can check.
 
-    - Ignore case, outer spaces, blanks and "none".
+    - Ignore case, outer spaces, blanks and "none" (in any case: "None").
+    - "tree-nut", "tree_nut" and "tree  nut" are all the same name.
+    - Ignore a final "allergy": "peanut allergy" means peanut.
     - A plural means the same as its singular: "peanuts", "eggs".
     - A TRACKED name stays as it is. An alias becomes everything it maps to.
     - Anything else goes in `unverified`, lowercased. Never drop it silently.

@@ -22,7 +22,9 @@ TOKEN_LIFETIME = {
     "eval": timedelta(days=60),
 }
 EVAL_LIMIT_PER_MINUTE = 60
-LOGIN_FAILURE_LIMIT = 10
+LOGIN_FAILURE_LIMIT = 10  # per email and IP
+LOGIN_FAILURE_LIMIT_PER_IP = 100
+SIGNUP_LIMIT_PER_IP = 60
 LOGIN_WINDOW = timedelta(minutes=15)
 
 hasher = PasswordHasher()
@@ -68,6 +70,7 @@ def revoke_mcp_tokens(session, user_id: int) -> None:
 
 def new_mcp_token(session, user_id: int):
     """One live MCP token per user: making a new one revokes the old one."""
+    session.get(User, user_id, with_for_update=True)  # two calls at once would each leave a live token
     revoke_mcp_tokens(session, user_id)
     return issue_token(session, user_id, "mcp")
 
@@ -153,6 +156,11 @@ def count_eval_request(session, ip: str) -> bool:
     return _count(session, f"eval:{ip}", window) <= EVAL_LIMIT_PER_MINUTE
 
 
+def count_signup(session, ip: str) -> bool:
+    """Count this signup. False means over the limit."""
+    return _count(session, f"signup:{ip}", _login_window()) <= SIGNUP_LIMIT_PER_IP
+
+
 def _login_key(email: str, ip: str) -> str:
     return "login:" + _sha256(f"{email.strip().lower()}|{ip}")
 
@@ -167,6 +175,8 @@ def reserve_login_attempt(session, email: str, ip: str) -> bool:
 
     False means too many. Commit this before trying the password.
     """
+    if _count(session, f"login-ip:{ip}", _login_window()) > LOGIN_FAILURE_LIMIT_PER_IP:
+        return False
     return _count(session, _login_key(email, ip), _login_window()) <= LOGIN_FAILURE_LIMIT
 
 
@@ -174,7 +184,10 @@ def forgive_login_attempt(session, email: str, ip: str) -> None:
     """The password was right, so that attempt wasn't a failure."""
     session.execute(
         update(UsageCounter)
-        .where(UsageCounter.key == _login_key(email, ip), UsageCounter.window_start == _login_window())
+        .where(
+            UsageCounter.key.in_([f"login-ip:{ip}", _login_key(email, ip)]),
+            UsageCounter.window_start == _login_window(),
+        )
         .values(count=UsageCounter.count - 1)
     )
 

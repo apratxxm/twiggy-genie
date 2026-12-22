@@ -16,11 +16,11 @@ from twiggy.services import carts, catalogue
 CONFIRMATION_LIFETIME = timedelta(minutes=10)
 
 
-def recheck_cart(session, user: User, cart: Cart) -> list[ServiceError]:
+def recheck_cart(session, user: User) -> list[ServiceError]:
     """Why this cart can't be ordered right now. Empty means it can."""
     if not carts.cart_lines(session, user.id):
         return [ServiceError("CART_EMPTY", "The cart is empty.", 409)]
-    problems = carts.cart_problems(session, user, cart)
+    problems = carts.cart_problems(session, user)
     if not user.city:
         problems.append(ServiceError("CITY_REQUIRED", "Set a city on the profile before ordering.", 409))
     if not user.address:
@@ -41,14 +41,18 @@ def build_snapshot(session, user: User, cart: Cart) -> dict:
         for item, dish in carts.cart_lines(session, user.id)
     ]
     total = sum(i["price"] * i["quantity"] for i in items)
+    lat, lng = catalogue.user_point(session, user) or (None, None)
     return {
         "restaurant_id": cart.restaurant_id,
         "items": items,
         "total": total,
         "address": user.address,
         "city": user.city,
+        "lat": lat,
+        "lng": lng,
         "budget": user.budget,
         "reasons": second_reasons(session, user, total),
+        "unverified_allergens": sorted(catalogue.allergens_for(session, user, []).unverified),
     }
 
 
@@ -83,7 +87,6 @@ def insert_order(session, user: User, confirmation: Confirmation) -> Order:
     snapshot = confirmation.snapshot
     restaurant = session.get(Restaurant, snapshot["restaurant_id"])
     dishes = [session.get(Dish, i["dish_id"]) for i in snapshot["items"]]
-    lat, lng = catalogue.user_point(session, user)
     order = Order(
         id=secrets.token_hex(8),
         confirmation_id=confirmation.id,
@@ -91,7 +94,7 @@ def insert_order(session, user: User, confirmation: Confirmation) -> Order:
         restaurant_id=restaurant.id,
         snapshot=snapshot,
         total=snapshot["total"],
-        address={"address": snapshot["address"], "city": snapshot["city"], "lat": lat, "lng": lng},
+        address={key: snapshot[key] for key in ("address", "city", "lat", "lng")},
         eta_minutes=carts.cart_eta(session, user, restaurant, dishes),
     )
     session.add(order)

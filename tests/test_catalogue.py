@@ -177,3 +177,27 @@ def test_description_is_not_even_loaded(app):
     with app.state.sessions.begin() as db:
         restaurant = db.get(Restaurant, "R007")
     assert "description" not in restaurant.__dict__
+
+
+def test_plural_query(client, login):
+    login()
+    assert search(client, query="dosas") == search(client, query="dosa") != {"restaurants": [], "notes": []}
+
+
+@pytest.mark.parametrize("params, words", [
+    ({"cuisine": "Indian"}, ["South Indian", "Biryani"]),
+    ({"query": "spicy dosa"}, ["query", "min_spice"]),
+    ({"max_price": 1, "min_rating": 4}, ["max_price", "min_rating"]),
+])  # fmt: skip
+def test_an_empty_search_says_what_to_change(client, login, params, words):
+    login()
+    result = search(client, **params)
+    assert result["restaurants"] == []
+    assert all(word in result["notes"][-1] for word in words)
+
+
+def test_bad_search_numbers_and_ids(client, login):
+    login()
+    assert client.get("/api/search", params={"min_spice": 4, "max_spice": 2}).json()["code"] == "INVALID_ARGUMENT"
+    assert client.get("/api/search", params={"max_price": 10**30}).status_code == 422
+    assert client.get("/api/menu/R001%00").status_code == 422

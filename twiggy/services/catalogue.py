@@ -71,10 +71,26 @@ def blocked(dish: Dish, restaurant: Restaurant, diet: str, allergens: rules.Alle
     return rules.blocked_reason(row, restaurant.cuisine, diet, allergens)
 
 
+def _nothing_found(session, filters: SearchFilters) -> str:
+    """What to change, so that an assistant doesn't have to guess."""
+    cuisines = sorted(session.scalars(select(Restaurant.cuisine).distinct()))
+    if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
+        return f"No such cuisine. Use one of: {', '.join(cuisines)}."
+    used = filters.model_dump(exclude_defaults=True, exclude={"limit", "avoid_allergens"})
+    if not used:
+        return "Nothing in this city fits the user's diet and allergies."
+    note = f"Nothing matched all of: {', '.join(used)}. Tell the user, or relax one of them."
+    if filters.query:
+        note += " query matches names only, so try one word like 'dosa', and use min_spice or max_price for the rest."
+    return note
+
+
 def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     user = session.get(User, user_id)
     if not user.city:
         raise ServiceError("CITY_REQUIRED", "Set a city on the profile before searching.")
+    if filters.min_spice is not None and filters.max_spice is not None and filters.min_spice > filters.max_spice:
+        raise ServiceError("INVALID_ARGUMENT", "min_spice is above max_spice.")
     allergens = allergens_for(session, user, filters.avoid_allergens)
     point = user_point(session, user)
 
@@ -95,7 +111,8 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         query = query.where(Dish.spice_level <= filters.max_spice)
 
     cuisine = (filters.cuisine or "").strip().lower()
-    words = (filters.query or "").lower().split()
+    # "dosas" should find "dosa".
+    words = [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in (filters.query or "").lower().split()]
     found: dict[str, tuple[Restaurant, float, list[DishOut]]] = {}
     for dish, restaurant in session.execute(query):
         if cuisine and restaurant.cuisine.lower() != cuisine:
@@ -121,7 +138,10 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         )
         for restaurant, km, dishes in ranked
     ]
-    return SearchResults(restaurants=hits, notes=unverified_note(allergens))
+    notes = unverified_note(allergens)
+    if not hits:
+        notes.append(_nothing_found(session, filters))
+    return SearchResults(restaurants=hits, notes=notes)
 
 
 def get_menu(session, user_id: int, restaurant_id: str) -> Menu:

@@ -27,7 +27,7 @@ Genie agent loop (/api/chat) --bearer over HTTP--> /mcp
 | restaurants, dishes | dataset fields, original ids |
 | carts | user_id (primary key), restaurant_id, version, avoid_allergens |
 | cart_items | user_id, dish_id, quantity |
-| confirmations | id (random, 128 bit), user_id, cart_version, snapshot (items, prices, address, city, budget, second-confirmation reasons), total, stage (1 or 2), expires_at, used_at |
+| confirmations | id (random, 128 bit), user_id, cart_version, snapshot (items, prices, address, city, coordinates, budget, second-confirmation reasons, unverified allergens), total, stage (1 or 2), expires_at, used_at |
 | orders | id, confirmation_id (unique), user_id, restaurant_id, snapshot, total, address snapshot, eta_minutes, placed_at, cancelled_at |
 | usage_counters | key (user, IP or global), window_start, count |
 | conversations | id, user_id, pending_confirmation_id, pending_turn, price_cap, avoid_allergens |
@@ -53,7 +53,7 @@ Eight required names, plus `update_cart_item` (quantity 0 removes) for multi-tur
 - Search returns restaurants with their matching dishes, already filtered by the user's profile.
 - `get_menu` returns every dish with `allowed` and `blocked_reason`, so an assistant can explain a refusal.
 - **Unknown arguments are refused** with a message naming the valid ones. The SDK drops them silently by default, which would turn `qty: 3` into 1 or lose an allergen filter. Accepted aliases: `qty` for quantity, `item_id` for dish_id.
-- **Outputs are typed models.** Cart: items, total, warnings, eta_minutes. Preview: cart fields, address, `confirmation_id`, `expires_at`, `needs_second_confirmation_reasons`. Place: `status` (`placed` or `needs_second_confirmation`), `order_id` or a new `confirmation_id`, reasons, total. Track and cancel: `order_id`, `status`, eta_minutes.
+- **Outputs are typed models.** Cart: items, total, avoiding (allergens from the profile and the chat), warnings, eta_minutes. Preview: cart fields, address, `confirmation_id`, `expires_at`, `needs_second_confirmation_reasons`. Place: `status` (`placed` or `needs_second_confirmation`), `order_id` or a new `confirmation_id`, reasons, total. Track and cancel: `order_id`, `status`, eta_minutes.
 - Rule failures return a tool error with a stable code and a plain message, for example `ALLERGEN_BLOCKED`.
 
 ## Rules, all in server code
@@ -69,7 +69,7 @@ Eight required names, plus `update_cart_item` (quantity 0 removes) for multi-tur
 9. **Second confirmation** is required when the total is above 2000, above the profile budget, or an allergen can't be verified. The reasons are returned.
 10. **Injected text:** restaurant `description` is never returned by any tool or put in a prompt. Tools return a summary built from cuisine and city. Orders always use the address on the profile, and no tool accepts an address.
 
-Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. A stated allergy is saved in its own transaction before the add or preview runs, so a refusal can't erase it and a retry without it is still blocked. `avoid_allergens` is cleared when an order is placed or the cart is emptied.
+Every cart write upserts and locks the user's cart row first, then checks, writes and bumps the version in one transaction. Two simultaneous adds can't mix restaurants. A stated allergy (on search, add or preview) is saved in its own transaction before the action runs, so a refusal can't erase it and a retry without it is still blocked. It stays until an order is placed, even if the cart is emptied, because removing a blocked dish must not unblock it. The user can clear it in the web app; no tool can.
 
 ## Confirmation
 
@@ -78,12 +78,12 @@ Every cart write upserts and locks the user's cart row first, then checks, write
 `place_order(confirmation_id)`, in one transaction that first locks the cart row:
 1. Load the confirmation for this user. If it was already used for an order, refuse with `CONFIRMATION_USED` and that `order_id`, so a retry after a lost response doesn't order twice.
 2. Refuse if it is expired, used, or its cart version isn't the current one.
-3. Recheck diet, allergens, closed state, city and price, and compare address, city, budget and second-confirmation reasons with the snapshot. Any difference refuses and asks for a new preview.
+3. Recheck diet, allergens, closed state, city and price, and compare address, city, coordinates, budget, second-confirmation reasons and unverified allergens with the snapshot. Any difference refuses and asks for a new preview.
 4. Mark it used with a conditional update (unused and unexpired). No row updated means refuse.
 5. If a second confirmation is needed and this is stage 1: issue a stage 2 confirmation for the same cart version and snapshot, **commit**, and return `needs_second_confirmation` with the new id and reasons. The cart is unchanged.
 6. Otherwise insert the order, empty the cart, bump the version and commit.
 
-Any refusal rolls back. If the stage 1 response is lost, that id is spent and the user previews again; nothing was ordered.
+Any refusal rolls back. If the stage 1 response is lost, that id is spent and the refusal says to preview again.
 
 **Limit:** the server can prove a preview happened for exactly this cart. It can't prove that a person in Claude Desktop said yes. Genie can, because we own that loop.
 

@@ -11,6 +11,7 @@ from twiggy.schemas import CartLine, CartOut
 from twiggy.services import catalogue
 
 MAX_QUANTITY = 20
+MAX_ALLERGENS = 40
 
 
 def lock_cart(session, user_id: int) -> Cart:
@@ -35,9 +36,11 @@ def cart_lines(session, user_id: int) -> list[tuple[CartItem, Dish]]:
 
 
 def merge_allergens(cart: Cart, extra: list[str]) -> None:
-    """Add allergens to avoid to the cart. Nothing here can remove one."""
+    """Add allergens to avoid to the cart. They stay until an order is placed or the user clears them."""
     allergens = rules.normalise_allergens([*cart.avoid_allergens, *extra])
     merged = sorted(allergens.known | allergens.unverified)
+    if len(merged) > MAX_ALLERGENS:
+        raise ServiceError("TOO_MANY_ALLERGENS", f"A cart can remember {MAX_ALLERGENS} allergens at most.")
     if merged != cart.avoid_allergens:
         cart.avoid_allergens = merged
         cart.version += 1
@@ -54,7 +57,22 @@ def remember_allergens(sessions, user_id: int, extra: list[str] | None) -> None:
             merge_allergens(lock_cart(session, user_id), extra)
 
 
+def forget_allergens(session, user_id: int) -> CartOut:
+    """Drop what was said in chat. The profile's allergens stay.
+
+    Only the web app offers this, to the user. There is no tool for it, so an assistant
+    can't clear an allergy to get past a refusal.
+    """
+    cart = lock_cart(session, user_id)
+    if cart.avoid_allergens:
+        cart.avoid_allergens = []
+        cart.version += 1
+    session.flush()
+    return view(session, user_id)
+
+
 def empty_cart(session, cart: Cart) -> None:
+    """After an order is placed: no dishes, and the allergies said for that order are done with."""
     session.execute(delete(CartItem).where(CartItem.user_id == cart.user_id))
     cart.restaurant_id = None
     cart.avoid_allergens = []
@@ -71,22 +89,29 @@ def _dish_refusal(session, user: User, dish: Dish, restaurant: Restaurant) -> Se
     reason = catalogue.blocked(dish, restaurant, user.diet, allergens)
     if reason is None:
         return None
-    what = "has an allergen you avoid" if reason == "ALLERGEN_BLOCKED" else "doesn't fit your diet"
-    return ServiceError(reason, f"{dish.name} {what}.", 409)
+    if reason == "ALLERGEN_BLOCKED":
+        avoiding = ", ".join(sorted(allergens.known | allergens.unverified))
+        why = f"isn't safe for this user, who avoids: {avoiding}"
+    else:
+        why = f"doesn't fit this user's diet ({user.diet})"
+    return ServiceError(reason, f"{dish.name} {why}. get_menu shows which dishes are allowed.", 409)
 
 
-def cart_problems(session, user: User, cart: Cart) -> list[ServiceError]:
-    """Everything that stops the cart, as it stands now, from being ordered."""
-    lines = cart_lines(session, user.id)
+def _problems(session, user: User, lines: list[tuple[CartItem, Dish]]) -> list[ServiceError]:
     if not lines:
         return []
-    restaurant = session.get(Restaurant, cart.restaurant_id)
+    restaurant = session.get(Restaurant, lines[0][1].restaurant_id)
     problems = [] if restaurant.is_open else [_closed(restaurant)]
     if user.city and restaurant.city != user.city:
         message = f"{restaurant.name} is in {restaurant.city}, outside your delivery area."
         problems.append(ServiceError("OUT_OF_DELIVERY_AREA", message, 409))
     refusals = [_dish_refusal(session, user, dish, restaurant) for _, dish in lines]
     return problems + [r for r in refusals if r]
+
+
+def cart_problems(session, user: User) -> list[ServiceError]:
+    """Everything that stops the cart, as it stands now, from being ordered."""
+    return _problems(session, user, cart_lines(session, user.id))
 
 
 def cart_eta(session, user: User, restaurant: Restaurant, dishes: list[Dish]) -> int | None:
@@ -99,12 +124,15 @@ def cart_eta(session, user: User, restaurant: Restaurant, dishes: list[Dish]) ->
 
 
 def view(session, user_id: int) -> CartOut:
+    """The cart. Takes no lock, so it reads the dishes once and the restaurant from them:
+    the cart row could be older or newer than the dishes."""
     user = session.get(User, user_id)
-    cart = session.get(Cart, user_id)
+    allergens = catalogue.allergens_for(session, user, [])
+    avoiding = sorted(allergens.known | allergens.unverified)
     lines = cart_lines(session, user_id)
     if not lines:
-        return CartOut(items=[], total=0, warnings=[], eta_minutes=None)
-    restaurant = session.get(Restaurant, cart.restaurant_id)
+        return CartOut(items=[], total=0, avoiding=avoiding, warnings=[], eta_minutes=None)
+    restaurant = session.get(Restaurant, lines[0][1].restaurant_id)
     items = []
     for item, dish in lines:
         refusal = _dish_refusal(session, user, dish, restaurant)
@@ -119,11 +147,12 @@ def view(session, user_id: int) -> CartOut:
                 blocked_reason=refusal.code if refusal else None,
             )
         )
-    warnings = [str(p) for p in cart_problems(session, user, cart)]
-    warnings += catalogue.unverified_note(catalogue.allergens_for(session, user, []))
+    warnings = [str(p) for p in _problems(session, user, lines)]
+    warnings += catalogue.unverified_note(allergens)
     return CartOut(
         items=items,
         total=sum(i.line_total for i in items),
+        avoiding=avoiding,
         warnings=warnings,
         eta_minutes=cart_eta(session, user, restaurant, [dish for _, dish in lines]),
     )
@@ -180,9 +209,8 @@ def update(session, user_id: int, dish_id: str, quantity: int) -> CartOut:
         session.delete(item)
         session.flush()
         if not cart_lines(session, user_id):
-            empty_cart(session, cart)
-        else:
-            cart.version += 1
+            cart.restaurant_id = None  # stated allergies stay: removing a blocked dish must not unblock it
+        cart.version += 1
     else:
         dish = session.get(Dish, dish_id)
         restaurant = session.get(Restaurant, dish.restaurant_id)

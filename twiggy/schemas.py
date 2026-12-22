@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 AllergenList = Annotated[list[Annotated[str, StringConstraints(max_length=40)]], Field(max_length=20)]
+# Every id we make or load fits this. Refused here, odd characters never reach the database.
+Id = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 
 
 class Input(BaseModel):
@@ -58,6 +60,10 @@ class EvalTokenRequest(BaseModel):
             wrong = [name for name in body if "allerg" in str(name).lower() and name != "allergens"]
             if wrong:
                 raise ValueError(f"Unknown field {wrong[0]!r}. Use 'allergens'.")
+            if isinstance(body.get("diet"), str):
+                body = {**body, "diet": body["diet"].strip().lower()}
+            if "allergens" in body and body["allergens"] is None:
+                body = {**body, "allergens": []}
         return body
 
 
@@ -71,9 +77,9 @@ class SearchFilters(Input):
     query: str | None = Field(None, max_length=100)
     cuisine: str | None = Field(None, max_length=60)
     veg_only: bool = False
-    max_price: int | None = Field(None, ge=0)
+    max_price: int | None = Field(None, ge=0, le=1_000_000)
     min_rating: float | None = Field(None, ge=0, le=5)
-    max_eta_minutes: int | None = Field(None, ge=0)
+    max_eta_minutes: int | None = Field(None, ge=0, le=1_000_000)
     min_spice: int | None = Field(None, ge=0, le=5)
     max_spice: int | None = Field(None, ge=0, le=5)
     avoid_allergens: AllergenList = []
@@ -126,7 +132,7 @@ class Menu(RestaurantOut):
 
 
 class CartAdd(Input):
-    dish_id: str = Field(max_length=40)
+    dish_id: Id
     quantity: int = Field(1, ge=1, le=20)
     avoid_allergens: AllergenList = []
     replace_cart: bool = False
@@ -149,6 +155,7 @@ class CartLine(BaseModel):
 class CartOut(BaseModel):
     items: list[CartLine]
     total: int
+    avoiding: list[str]  # allergens from the profile and from this chat
     warnings: list[str]
     eta_minutes: int | None
 

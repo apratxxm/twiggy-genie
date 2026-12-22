@@ -1,9 +1,10 @@
 """The confirmation step (docs/DESIGN.md, "Confirmation"). The food rules are the fake from conftest."""
 
+import threading
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 
 from twiggy import confirm
 from twiggy.db import utcnow
@@ -166,10 +167,20 @@ def test_changed_cart(sessions, user, edit):
     (User, {"address": "2 Other Road"}),
     (User, {"budget": 100_000}),
     (User, {"unknown_allergens": ["mustard"]}),  # changes the second-confirmation reasons
-], ids=["price-up", "price-down", "address", "budget", "reasons"])  # fmt: skip
+    (User, {"lat": 13.1}),
+], ids=["price-up", "price-down", "address", "budget", "reasons", "location"])  # fmt: skip
 def test_something_changed_since_the_preview(sessions, user, model, values):
     shown = ready(sessions, user)
     change(sessions, model, **values)
+    refused("PREVIEW_OUTDATED", place, sessions, user, shown.confirmation_id)
+    untouched(sessions, user, shown.confirmation_id)
+
+
+def test_another_uncheckable_allergen_since_the_preview(sessions):
+    """The reasons are the same, but the user was never shown this one."""
+    user = make_user(sessions, unknown_allergens=["mustard"])
+    shown = ready(sessions, user)
+    change(sessions, User, unknown_allergens=["mustard", "sesame"])
     refused("PREVIEW_OUTDATED", place, sessions, user, shown.confirmation_id)
     untouched(sessions, user, shown.confirmation_id)
 
@@ -232,7 +243,8 @@ def test_total_of_2001_needs_two(sessions, user):
     assert order_count(sessions, user) == 0
 
     # The stage 1 id is spent: saying yes to it again orders nothing.
-    refused("CONFIRMATION_USED", place, sessions, user, shown.confirmation_id)
+    spent = refused("CONFIRMATION_USED", place, sessions, user, shown.confirmation_id)
+    assert "preview_order" in spent.message  # what to do next
     assert order_count(sessions, user) == 0
 
     second = place(sessions, user, first.confirmation_id)
@@ -284,6 +296,35 @@ def test_two_simultaneous_calls_act_once(concurrent_sessions, price, status):
     finally:
         with sessions.begin() as session:
             session.get(Dish, PLAIN).price = original
+
+
+def test_a_dish_added_while_placing_is_not_lost(concurrent_sessions):
+    """Another request adds a dish just before the confirmation is marked used.
+
+    With the cart locked first, the add waits and lands in the new cart. Without the lock,
+    the add succeeds and then its dish is thrown away with the old cart.
+    """
+    sessions = concurrent_sessions
+    user = make_user(sessions)
+    shown = ready(sessions, user)
+    engine = sessions.kw["bind"]
+    adds = []
+
+    def add_in_the_middle(conn, cursor, statement, *_):
+        if statement.lower().startswith("update confirmations") and not adds:
+            adds.append(threading.Thread(target=run, args=(sessions, carts.add, user, DAIRY)))
+            adds[0].start()
+            adds[0].join(timeout=1)
+
+    event.listen(engine, "before_cursor_execute", add_in_the_middle)
+    try:
+        result = place(sessions, user, shown.confirmation_id)
+    finally:
+        event.remove(engine, "before_cursor_execute", add_in_the_middle)
+    assert adds, "place_order never marked the confirmation used"
+    adds[0].join(timeout=15)
+    assert result.status == "placed" and result.total == shown.total
+    assert [i.dish_id for i in run(sessions, carts.view, user).items] == [DAIRY]
 
 
 def test_over_mcp(app, eval_token, mcp_calls):

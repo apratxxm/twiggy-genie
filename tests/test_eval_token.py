@@ -89,3 +89,10 @@ def test_contract_status_is_200_and_extra_fields_are_ignored(client):
     response = client.post("/api/eval/token", json=body)
     assert response.status_code == 200
     assert response.json()["token"]
+
+
+def test_harmless_variations_of_the_request_work(client, app):
+    body = {"diet": " Veg", "allergens": None, "city": "Bengaluru, India", "budget": None}
+    assert client.post("/api/eval/token", json=body).status_code == 200
+    (user,) = users(app)
+    assert (user.diet, user.allergens, user.city) == ("veg", [], "Bengaluru")

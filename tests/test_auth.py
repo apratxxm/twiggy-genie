@@ -5,6 +5,7 @@ from sqlalchemy import select, update
 
 from twiggy.db import utcnow
 from twiggy.models import Token, User
+from twiggy.services import accounts
 
 PASSWORD = "correct horse battery"
 
@@ -159,3 +160,17 @@ def test_login_is_refused_after_ten_failures(client, email):
     assert refusal.json() == {"code": "RATE_LIMITED", "message": "Too many failed logins. Try again in 15 minutes."}
     assert attempt(email.upper()).status_code == 429
     assert attempt("b@example.com", PASSWORD).status_code == 200  # per email
+
+
+def test_login_and_signup_limits_per_ip(client, monkeypatch):
+    monkeypatch.setattr(accounts, "LOGIN_FAILURE_LIMIT_PER_IP", 3)
+    monkeypatch.setattr(accounts, "SIGNUP_LIMIT_PER_IP", 1)
+    now = utcnow()
+    monkeypatch.setattr(accounts, "utcnow", lambda: now)
+
+    def post(path, email):
+        return client.post(path, json={"email": email, "password": PASSWORD}).status_code
+
+    assert [post("/api/signup", f"s{n}@example.com") for n in range(2)] == [201, 429]
+    assert [post("/api/login", "s0@example.com") for _ in range(5)] == [200] * 5  # right passwords don't count
+    assert [post("/api/login", f"x{n}@example.com") for n in range(4)] == [401, 401, 401, 429]

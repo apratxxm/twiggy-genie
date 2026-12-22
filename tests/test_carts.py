@@ -52,7 +52,7 @@ def test_add_update_view_and_empty(sessions, user):
     view = run(sessions, carts.update, user, DAIRY, 0)
     cart, items = cart_row(sessions, user)
     assert view.items == [] and items == {}
-    assert cart.restaurant_id is None and cart.avoid_allergens == [] and cart.version > after.version
+    assert cart.restaurant_id is None and cart.version > after.version
 
 
 @pytest.mark.parametrize("quantity", [0, -1, 21])
@@ -110,7 +110,7 @@ def test_new_allergen_flags_what_is_already_in_the_cart(sessions, user):
     assert flags == {DAIRY: "ALLERGEN_BLOCKED", PLAIN: None}
     assert any("ALLERGEN_BLOCKED" in w for w in view.warnings)
     with sessions.begin() as session:
-        problems = checkout.recheck_cart(session, session.get(User, user), session.get(Cart, user))
+        problems = checkout.recheck_cart(session, session.get(User, user))
     assert [p.code for p in problems] == ["ALLERGEN_BLOCKED"]
 
 
@@ -118,7 +118,7 @@ def test_another_city_is_a_warning_in_the_cart_and_a_problem_at_checkout(session
     view = run(sessions, carts.add, user, FAR)
     assert any("OUT_OF_DELIVERY_AREA" in w for w in view.warnings)
     with sessions.begin() as session:
-        problems = checkout.recheck_cart(session, session.get(User, user), session.get(Cart, user))
+        problems = checkout.recheck_cart(session, session.get(User, user))
     assert [p.code for p in problems] == ["OUT_OF_DELIVERY_AREA"]
 
 
@@ -185,3 +185,62 @@ def test_an_allergy_from_a_refused_add_is_not_forgotten(client, eval_token, mcp_
     client.patch("/api/profile", json={"city": "Bengaluru", "address": "1 Test Road"})
     for body in ({"dish_id": DAIRY, "avoid_allergens": ["dairy"]}, {"dish_id": DAIRY}):
         assert client.post("/api/cart/items", json=body).json()["code"] == "ALLERGEN_BLOCKED"
+
+
+def test_removing_the_blocked_dish_does_not_forget_the_allergy(sessions, user):
+    run(sessions, carts.add, user, DAIRY)
+    carts.remember_allergens(sessions, user, ["dairy"])  # as a refused preview leaves it
+    view = run(sessions, carts.update, user, DAIRY, 0)
+    assert view.items == [] and view.avoiding == ["dairy"]
+    refused("ALLERGEN_BLOCKED", sessions, carts.add, user, DAIRY)
+
+
+def test_an_allergy_given_to_search_covers_the_menu_and_the_cart(eval_token, mcp_calls):
+    _, menu, add, cart = mcp_calls(
+        eval_token(),
+        [
+            ("search_restaurants", {"avoid_allergens": ["dairy"]}),
+            ("get_menu", {"restaurant_id": HOME}),
+            ("add_to_cart", {"dish_id": DAIRY}),
+            ("view_cart", {}),
+        ],
+    )
+    assert {d["dish_id"]: d["allowed"] for d in menu.structured_content["dishes"]}[DAIRY] is False
+    assert add.is_error and "dairy" in add.content[0].text
+    assert cart.structured_content["avoiding"] == ["dairy"]
+
+
+def test_the_user_can_clear_chat_allergies_but_not_the_profiles(client, sessions):
+    client.post("/api/signup", json={"email": "c@example.com", "password": "long enough"})
+    client.patch("/api/profile", json={"city": "Bengaluru", "address": "1 Test Road", "allergens": ["soy"]})
+    client.post("/api/cart/items", json={"dish_id": DAIRY, "avoid_allergens": ["dairy"]})
+    assert client.get("/api/cart").json()["avoiding"] == ["dairy", "soy"]
+    assert client.delete("/api/cart/allergens").json()["avoiding"] == ["soy"]
+    client.cookies.clear()
+    assert client.delete("/api/cart/allergens").status_code == 401
+
+
+def test_stored_allergens_have_a_limit(sessions, user):
+    names = [f"thing {n}" for n in range(41)]
+    carts.remember_allergens(sessions, user, names[:40])
+    with pytest.raises(ServiceError) as error:
+        carts.remember_allergens(sessions, user, names[40:])
+    assert error.value.code == "TOO_MANY_ALLERGENS"
+    assert cart_row(sessions, user)[0].avoid_allergens == sorted(names[:40])
+
+
+@pytest.mark.parametrize("before", [None, "emptied"])
+def test_view_while_a_dish_is_being_added(sessions, user, before, monkeypatch):
+    """The add commits after the view has read the cart row, before it reads the dishes."""
+    if before:
+        run(sessions, carts.add, user, PLAIN)
+        run(sessions, carts.update, user, PLAIN, 0)
+    real = carts.cart_lines
+
+    def add_first(session, user_id):
+        monkeypatch.setattr(carts, "cart_lines", real)
+        run(sessions, carts.add, user, PLAIN)
+        return real(session, user_id)
+
+    monkeypatch.setattr(carts, "cart_lines", add_first)
+    assert [i.dish_id for i in run(sessions, carts.view, user).items] == [PLAIN]

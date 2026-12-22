@@ -33,7 +33,13 @@ def check(name, diet="nonveg", allergens=avoid()):
     (["prawns", "milk"], {"shellfish", "dairy"}),
     (["seafood"], {"fish", "shellfish"}),
     ([], set()),
-    (["", "  ", "none"], set()),
+    (["", "  ", "none", "None"], set()),
+    (["tree-nuts"], {"tree_nut"}),
+    (["Tree  Nut"], {"tree_nut"}),
+    (["Cashew-Nuts"], {"tree_nut"}),
+    (["peanut allergy"], {"peanut"}),
+    (["Dairy Products"], {"dairy"}),
+    (["curd", "tofu"], {"dairy", "soy"}),
 ])
 def test_names_we_can_check(typed, known):
     assert normalise_allergens(typed) == avoid(*known)
@@ -71,6 +77,12 @@ def test_fish_is_blocked_though_the_dataset_lists_no_allergen():
     assert check("Fish Fry", allergens=avoid("fish")) == "ALLERGEN_BLOCKED"
     assert check("Veg Thali (Coastal)", allergens=avoid("fish")) == "ALLERGEN_BLOCKED"
     assert check("Masala Dosa", allergens=avoid("fish")) is None
+
+
+def test_fish_is_blocked_by_name_outside_seafood_restaurants():
+    fish_curry = {"name": "Goan FISH Curry", "veg_type": "nonveg", "jain_friendly": False, "allergens": []}
+    assert blocked_reason(fish_curry, "South Indian", "nonveg", avoid("fish")) == "ALLERGEN_BLOCKED"
+    assert blocked_reason(fish_curry, "South Indian", "nonveg", avoid("dairy")) is None
 
 
 def test_no_unsafe_dish_in_the_whole_dataset():

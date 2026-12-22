@@ -36,11 +36,13 @@ def place_order(session, user_id: int, confirmation_id: str) -> PlaceResult:
        with the same message for both. If an order already exists for this confirmation:
        CONFIRMATION_USED (409), with that order_id in the message, so that a retry after
        a lost response doesn't order twice.
-    2. Refuse, with status 409, if it is used (CONFIRMATION_USED), expired
+       A used id with no order was spent on the first of two yeses: CONFIRMATION_USED (409),
+       telling the assistant to call preview_order again. Don't claim nothing was ordered.
+    2. Refuse, with status 409, if it is expired
        (CONFIRMATION_EXPIRED), or its cart version isn't the current one (CART_CHANGED).
     3. Recheck the cart against the rules and raise the first problem (its own code:
        closed, diet, allergen, city, ...). Then build a fresh snapshot: if it differs from
-       the stored one (price, address, city, budget, reasons): PREVIEW_OUTDATED (409),
+       the stored one (price, address, budget, unverified allergens, ...): PREVIEW_OUTDATED (409),
        asking for a new preview.
     4. Mark it used with one conditional UPDATE: only if still unused and unexpired.
        No row updated means refuse: CONFIRMATION_USED.
