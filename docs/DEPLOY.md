@@ -23,11 +23,12 @@ In PowerShell, inside the repo:
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-$env:DATABASE_URL = "paste the Neon string here"
+$env:DATABASE_URL = Read-Host "Neon string"
 .venv\Scripts\python -m twiggy.seed
 Remove-Item Env:DATABASE_URL
 ```
 
+`Read-Host` asks for the string, so it stays out of your PowerShell history.
 It should print `120 restaurants, 3000 dishes`. Running it again is safe.
 It creates missing tables but does not change existing ones.
 
@@ -40,7 +41,7 @@ It creates missing tables but does not change existing ones.
 5. Open **Settings**, then **Environment Variables**. Check that **Enable access to System Environment Variables** is on ([system variables](https://vercel.com/docs/environment-variables/system-environment-variables)). If you had to turn it on, redeploy.
 
 Leave `PUBLIC_URL`, `ALLOWED_HOSTS` and `TRUST_PROXY` unset. The app gets its host name from Vercel.
-If you add your own domain, set `PUBLIC_URL` to it, such as `https://twiggy.example.com`, and redeploy.
+If you add your own domain, set `PUBLIC_URL` to it, such as `https://twiggy.example.com`, and `ALLOWED_HOSTS` to the old name, such as `your-app.vercel.app`. Then redeploy. Without the second one, `/mcp` on the old address answers 421.
 
 ## 4. Check it
 
@@ -63,7 +64,7 @@ The MCP address to give a client is `https://your-app.vercel.app/mcp`.
 | `health` fails with 503 | `DATABASE_URL` is missing or wrong, or step 2 was skipped. |
 | `eval token` fails with 500 | `twiggy/rules.py` is still empty. |
 | `preview` fails | `twiggy/confirm.py` is still empty. |
-| `/mcp` answers 421 | The host name is not allowed. See step 3.5. |
+| `/mcp` answers 421 | The host name is not allowed. Check step 3.5. With your own domain, check `ALLOWED_HOSTS`. |
 | The build fails at `npm` | Read the build log. See "Not checked yet". |
 
 Logs: Vercel project page, then **Logs**.
@@ -76,7 +77,7 @@ Logs: Vercel project page, then **Logs**.
 - Allows 300 seconds per request, the Hobby maximum ([duration](https://vercel.com/docs/functions/configuring-functions/duration)).
 - Leaves tests, docs and web sources out of the upload ([Python runtime](https://vercel.com/docs/functions/runtimes/python)).
 
-Python packages come from `pyproject.toml`. Keep its list the same as `requirements.txt`; a test checks this.
+Python packages come from `pyproject.toml`, at the exact versions in `uv.lock`. Keep its list the same as `requirements.txt`; a test checks this. After changing it, run `uv lock`.
 The app uses Python 3.12 ([versions](https://vercel.com/docs/functions/runtimes/python/python-version)).
 
 ## Not checked yet

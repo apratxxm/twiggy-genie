@@ -16,7 +16,7 @@ from twiggy.db import make_sessions
 from twiggy.errors import ServiceError
 from twiggy.mcp_server import build_mcp
 from twiggy.models import Restaurant
-from twiggy.web import with_web
+from twiggy.web import SafeHeaders, with_web
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,7 +37,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with mcp.session_manager.run():
             yield
 
-    app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+    # No docs pages: they load scripts from another site.
+    app = FastAPI(title="Twiggy Genie", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(SafeHeaders)
     app.state.settings = settings
     app.state.sessions = sessions
     app.state.mcp = mcp

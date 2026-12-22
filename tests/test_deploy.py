@@ -51,6 +51,15 @@ def test_public_url_wins(env):
     assert {"food.example", "a.example", "genie.vercel.app"} <= set(settings.mcp_hosts())
 
 
+def test_a_custom_domain_keeps_the_old_address_working(env):
+    """Vercel then reports the custom domain as the production one, so the old name must be listed by hand."""
+    custom = {**DEPLOYED, "VERCEL_ENV": "production", "VERCEL_PROJECT_PRODUCTION_URL": "food.example"}
+    assert "genie.vercel.app" not in env(**custom).mcp_hosts()
+    settings = env(**custom, ALLOWED_HOSTS="genie.vercel.app")
+    assert settings.public_url == "https://food.example"
+    assert {"food.example", "genie.vercel.app"} <= set(settings.mcp_hosts())
+
+
 def test_off_vercel_those_variables_are_ignored(env):
     settings = env(VERCEL_URL="stray.example", VERCEL_PROJECT_PRODUCTION_URL="stray.example")
     assert settings.public_url == "http://localhost:8000" and settings.allowed_hosts == ()

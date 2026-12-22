@@ -33,7 +33,8 @@ def test_pages(client, path):
     assert response.status_code == 200 and "the web app" in response.text
     assert response.headers["cache-control"] == "no-cache"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
-    assert "default-src 'self'" in response.headers["content-security-policy"]
+    for rule in ("default-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"):
+        assert rule in response.headers["content-security-policy"]
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["referrer-policy"] == "same-origin"
 
@@ -78,6 +79,20 @@ def test_unknown_api_paths_are_json_404s(client, path):
 def test_known_api_paths_still_work(client):
     assert client.get("/api/cart", headers=BROWSER).status_code == 401
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(("path", "status"), [("/api/health", 200), ("/api/cart", 401), ("/api/nothing", 404)])
+def test_api_answers_are_not_stored(client, path, status):
+    response = client.get(path)
+    assert response.status_code == status and response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "same-origin"
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_there_are_no_docs_pages(client, path):
+    assert "swagger" not in client.get(path, headers=BROWSER).text.lower()
+    assert client.get(path).status_code == 404
 
 
 def test_health_without_data(settings, tmp_path):

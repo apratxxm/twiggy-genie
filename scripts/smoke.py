@@ -6,6 +6,7 @@ It makes a new test user and, if everything works, places one order for that use
 Exit code 0 means every check passed.
 """
 
+import re
 import sys
 
 import anyio
@@ -79,6 +80,17 @@ async def run(base: str) -> None:
             expect(response.status_code == 200, f"HTTP {response.status_code}: {response.text[:200]}")
             return response.json()["token"]
 
+        async def web_app():
+            page = await web.get("/", headers={"Accept": "text/html"})
+            html = page.headers.get("content-type", "").startswith("text/html")
+            expect(page.status_code == 200 and html, f"/ gave HTTP {page.status_code}; was web/ built?")
+            expect("content-security-policy" in page.headers, "/ has no Content-Security-Policy")
+            asset = re.search(r'src="(/assets/[^"]+\.js)"', page.text)
+            expect(asset, "/ loads no script from /assets")
+            script = await web.get(asset[1])
+            expect(script.status_code == 200, f"{asset[1]} gave HTTP {script.status_code}")
+            return True
+
         async def bad_token():
             response = await web.post(
                 "/mcp",
@@ -91,6 +103,7 @@ async def run(base: str) -> None:
         await check("health", health)
         token = await check("eval token", eval_token)
         await check("bad token gets 401", bad_token)
+        await check("web app", web_app)
 
     steps = ("tool list", "search", "menu", "add to cart", "preview", "place order")
     if token is None:

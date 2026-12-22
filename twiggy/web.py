@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
@@ -15,11 +16,28 @@ CSP = (
     "default-src 'self'; img-src 'self' data:; font-src 'self' data:; "
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
-HEADERS = {
-    "Content-Security-Policy": CSP,
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "same-origin",
-}
+
+
+class SafeHeaders:
+    """Adds safety headers to every response. It only touches the start of one, so streams still stream."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "same-origin"
+                if scope["path"].startswith("/api/"):  # tokens, addresses, orders
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 def with_web(fallback, dist: Path):
@@ -63,5 +81,5 @@ async def _respond(scope, static: StaticFiles | None, index: Path):
     # Vite puts a hash of the content in the names under assets/, so those never change.
     hashed = first == "assets" and response.media_type != "text/html"
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
-    response.headers.update(HEADERS)
+    response.headers["Content-Security-Policy"] = CSP
     return response
