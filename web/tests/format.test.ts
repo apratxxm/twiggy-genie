@@ -16,7 +16,7 @@ it('says what the bill avoids, and what it cannot check', () => {
 it('says on the order card what is avoided, or that nothing is', () => {
   expect(cardAvoiding(['peanut'])).toBe('No peanut')
   expect(cardAvoiding([])).toBe('Not avoiding any food')
-  expect(cardAvoiding(['mustard'])).toBe('')
+  expect(cardAvoiding(['mustard'])).toBe('Not avoiding any food we can check')
 })
 
 it('always has one Hinglish starter', () => {

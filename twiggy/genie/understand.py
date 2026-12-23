@@ -15,7 +15,8 @@ Known limits (no model is involved, these are word patterns):
   pass allergies to the tools itself, and can only add to these. The profile's always apply.
 - "no paneer" blocks all dairy and "no crab" all shellfish. Only the user can lift that.
 - Hinglish that says no before the food ("mat daalo kaju", "nahi chahiye paneer") is missed.
-- "I don't want rice, paneer and dal" could mean either. It blocks dairy.
+- Foods named after a refusal count as refused unless they start a dish ("no onion, paneer tikka").
+  So "I don't want rice, paneer and dal", which could mean either, blocks dairy.
 - "no extra cheese" isn't read as "no cheese".
 - "no peanuts, chicken biryani" reads like the list "no milk, chicken", so veg only stays on
   if it was on. "no peanuts. chicken biryani" is clear.
@@ -24,6 +25,7 @@ Known limits (no model is involved, these are word patterns):
 
 import re
 from difflib import get_close_matches
+from functools import lru_cache
 
 # Word -> the names the services understand. Plurals are handled by _lookup.
 FOODS: dict[str, tuple[str, ...]] = {}
@@ -56,7 +58,10 @@ delivery fee fees charge charges tax taxes order ordering cancel confirmation mi
 allergy allergies allergic thing things nothing sorry yes no veg nonveg non cutlery napkins straw
 change changes questions doubt doubts chance good great idk clue yet now today tomorrow long sure
 plate plates enough want get give send add make
-from because since as so during while when with under below within right tonight anywhere inside due if ke ever be""".split())
+from because since as so during while when with under below within right tonight anywhere inside due if ke ever be
+what how can could show find suggest help bring let instead rather thank ok okay bhai yaar kuch""".split())
+# Ordinary words that the spelling check would take for a food ("what" for wheat, "better" for butter).
+NOT_TYPO = set("what better heat bitter batter finish andar bande bada butterfly".split())
 
 
 def _normalise(text: str) -> str:
@@ -67,12 +72,13 @@ def _normalise(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+@lru_cache(2048)
 def _lookup(word: str) -> tuple[str, ...]:
     """The allergen names for a word, allowing plurals and small spelling mistakes."""
     for form in (word, word.removesuffix("s"), word.removesuffix("es")):
         if form in FOODS:
             return FOODS[form]
-    if len(word) >= 4 and word not in NOT_FOOD:
+    if len(word) >= 4 and word not in NOT_FOOD | NOT_TYPO:
         close = get_close_matches(word, FOODS, n=1, cutoff=0.8)
         if close:
             return FOODS[close[0]]
@@ -106,52 +112,44 @@ LEAD = re.compile(r"(?:\s*\b(?:me|us|any|the|a|added|all|more|it|anything|someth
 # Inside a list: "no dairy [products] or eggs", "no peanuts, [also] soy".
 PADDING = re.compile(r"\s+(?:products?|items?|dishes|stuff|oil|sauce|also|either)\b")
 LIST_WORD = re.compile(r"\s*(?:(?:no|any|the|also)\s+)?([a-z_']+)")
-# A food we don't know is stepped over in a list of single words that ends that part, or that an
-# "or" closes: "garlic, onion, egg", "corn or cheese slice", but not "pizza, paneer tikka and naan".
-# Repeats are limited so that a long message stays quick to read.
-_OR = r"(?:\bor\b|\bnor\b|\bya\b)"
-_AND = rf"(?:{_OR}|\band\b|\baur\b|&)"
-_ITEM = r"(?:(?:no|any|the|also) )?[a-z_']+(?: (?:products?|items?|oil|sauce|also|either))?"
-MORE_LIST = re.compile(
-    rf"(?: [a-z_']+(?=(?: [a-z_']+)?(?:\s*,\s*[a-z_']+){{0,8}}\s*,?\s*{_AND}))?"  # "red meat, pork or fish"
-    rf"(?:(?:\s*,\s*{_ITEM}){{0,8}}\s*,?\s*{_OR} |"
-    rf"(?:\s*(?:,\s*{_AND}?|{_AND})\s*{_ITEM}){{1,12}}"
-    r"(?: (?:please|pls|thanks|at all|today|in it))?\s*(?:$|[.,;!?\n]|\b(?:but|in|on|to|for|from|because|since|as|so|"
-    r"during|while|when|with|under|below|within|this|right|tonight|anywhere|inside|due|if|ke|ever|either|be)\b))")  # fmt: skip
-MAX_LISTED = 25
-
-
-# "no crushed peanuts", "no raw onion peanuts": describing words, then a food that ends that part.
-DESCRIBED = re.compile(rf"(?: [a-z_']+)?? ([a-z_']+)(?=(?: (?:please|pls|thanks|at all|today))?\s*(?:$|[.,;!?\n]|{_AND}|\b(?:in|on|but)\b))")
+# After a food we don't know, "paneer tikka" is a dish asked for, not a refusal: "no onion, paneer tikka".
+# This is the only reason to stop at a known food, so wordings nobody thought of block more, not less.
+DISH = re.compile(r" (?:bhaji|bhature|biryani|bowl|brownie|burger|chaat|chicken|chikki|curry|custard|dosa|dum|fried|fry|"
+                  r"hakka|jamun|kathi|kebab|khichdi|kulcha|makhani|manchurian|masala|momos?|naan|noodles|omelette|"
+                  r"pakoda|paratha|pasta|pav|pizza|pulao|puri|rice|rolls?|roti|salad|sandwich|shake|soup|thali|tikka|upma|"
+                  r"vada|wrap)\b")  # fmt: skip
+OR = re.compile(r"\s*(?:,\s*)?(?:\b(?:or|nor|ya)\b|/)")
+MAX_LISTED = 25  # words, so that a long message stays quick to read
 
 
 def _listed_after(text: str, start: int, unknown_too: bool, lookup) -> tuple[list[str], int]:
     """The foods listed right after a cue, such as "peanuts, soy and milk". Returns where it ends."""
     found: list[str] = []
     first = True
+    known = joined_by_or = False
     end = stop = start  # stop: where we are reading, end: after the last food found
     match = LIST_WORD.match(text, LEAD.match(text, start).end())
-    read = 0
-    while match and read < MAX_LISTED:
-        read += 1
+    for _ in range(MAX_LISTED):
+        if not match:
+            break
         word = match.group(1)
         names = lookup(word)
         if not names and (word in NOT_FOOD or len(word) <= 2):
             break
+        if names and not (first or known or joined_by_or) and DISH.match(text, match.end()):
+            break
         stop = match.end()
-        described = DESCRIBED.match(text, stop)
-        go_on = names or MORE_LIST.match(text, stop) or (described and lookup(described.group(1)))
         if names:
             found += names
+            known = True
         elif first and unknown_too:
             found.append(word.removesuffix("s"))
         if names or first:
             end = stop
         first = False
-        if not go_on:
-            break
         while padding := PADDING.match(text, stop):
             stop = padding.end()
+        joined_by_or = bool(OR.match(text, stop))
         join = re.compile(JOIN).match(text, stop)
         match = LIST_WORD.match(text, join.end()) if join else None
     return found, end if found else start
@@ -239,7 +237,8 @@ def price_cap(text: str) -> int | None:
             # A time or a count: "don't make me wait over 120", "don't send more than 40 rotis".
             if not (match["currency"] or match["unit"]):
                 said = match.group()
-                counted = re.match(r"\s*(?!please|pls|for|total|today|and|but|max|in|on|including)[a-z]{3,}", text[match.end():])
+                counted = re.match(r"\s*(?:rotis?|naans?|napkins?|tissues?|spoons?|forks?|sachets?|packets?|bottles?|box(?:es)?)\b",
+                                   text[match.end():])  # fmt: skip
                 if re.search(r"\bwait(?:ing)?\b", said):
                     continue
                 if re.search(r"\b(?:take|send|bring|add)\b", said) and "anything" not in said and (number < 100 or counted):
@@ -254,7 +253,7 @@ def price_cap(text: str) -> int | None:
 NO_NONVEG = r"\b(?:no|not|nothing|without|(?:don't|dont|do not|never) (?:eat|want|have|take)) (?:any )?nonveg\b"
 VEG_STRONG = (r"\b(?:pure veg|veg only|only veg(?:etarian)?|vegetarian|vegan|shakahari|sirf veg|veg hi)\b|"
               rf"{NO_NONVEG}|\bnonveg (?:nahi|mat)\b")  # fmt: skip
-VEG_OFF = (r"\bveg nahi\b(?! hai)|\b(?:don't|dont|do not|no longer) want veg\b|"
+VEG_OFF = (r"\bveg nahi\b(?! (?:hai|mil))|\b(?:don't|dont|do not|no longer) want veg\b|"
            r"\bnot (?:a )?vegetarian\b|\bnot (?:pure )?veg\b|\bveg(?: only)? (?:no longer|not needed|is off)\b|"
            r"\b(?:no need for|forget|drop) (?:the )?veg(?: only)?\b|\bnonveg\b|\banything is fine\b")  # fmt: skip
 MEAT = (r"\b(?:eggs?|anda|ande|chicken|murgh|murga|mutton|lamb|meat|keema|fish|machli|machhli|prawns?|shrimp|crab|"

@@ -221,6 +221,20 @@ def test_more_than_a_no(text):
         ("no mayo, ketchup or cheese slice", {"dairy"}),
         ("no pork or egg rolls", {"egg"}),
         ("no roasted peanuts sprinkled", {"peanut"}),
+        ("allergic to sesame and peanuts what can I eat", {"peanut"}),
+        ("I am allergic to mushrooms and prawns order biryani", {"shellfish"}),
+        ("I'm allergic to kiwi and nuts can you suggest dinner", {"peanut", "tree_nut"}),
+        ("no onion, garlic and egg thank you", {"egg"}),
+        ("no onion and egg bhai", {"egg"}),
+        ("I'm avoiding sugar and dairy these days", {"dairy"}),
+        ("bina pyaaz aur paneer wala burger", {"dairy"}),
+        ("allergic to sesame and peanuts zyx qwv", {"peanut"}),  # an ending nobody thought of
+        ("allergic to sesame/peanuts", {"peanut"}),
+        ("no pork/fish", {"fish"}),
+        ("no blue cheese for me", {"dairy"}),
+        ("no blue cheese dressing", {"dairy"}),
+        ("allergic to cow milk what can I eat", {"dairy"}),
+        ("no mushrooms, soy and green chillies thanks", {"soy"}),
         ("I can't touch peanuts", {"peanut"}),
         ("won't touch egg or fish", {"egg", "fish"}),
         ("allergic to kiwi, and to peanuts", {"peanut"}),
@@ -245,6 +259,9 @@ def test_refusals_in_longer_lists_and_other_verbs(text, expected):
         "doodh se problem nahi hai",
         "no peanuts, want paneer",
         "no onion, garlic or mushroom with paneer",
+        "no onion and paneer tikka please",
+        "no garlic, butter chicken and naan",
+        "no onion, what paneer dishes are there",
     ],
 )
 def test_a_dish_asked_for_is_not_refused(text):
@@ -262,6 +279,8 @@ def test_a_dish_asked_for_is_not_refused(text):
         ("don't add anything over ₹50", 50),
         ("don't add anything over 99", 99),
         ("won't pay more than 350", 350),
+        ("don't add more than 2k thanks", 2000),
+        ("don't add more than 1,200 overall", 1200),
         ("don't keep me waiting more than 45", None),
         ("don't make me wait over 120", None),
         ("do not send more than 150 napkins", None),
@@ -288,6 +307,7 @@ def test_a_cap_with_send_or_take(text, cap):
         ("don't add spicy chicken", None),
         ("not chicken or mutton", None),
         ("veg nahi hai kya", True),
+        ("veg nahi milega kya", True),
     ],
 )
 def test_a_not_about_something_else_keeps_the_meat_order(text, expected):
