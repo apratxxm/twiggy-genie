@@ -1,5 +1,7 @@
 """What code reads from a message (twiggy/genie/understand.py)."""
 
+import time
+
 import pytest
 
 from twiggy.genie import understand
@@ -190,3 +192,89 @@ def test_only_declines(text):
 @pytest.mark.parametrize("text", ["no peanuts", "no, make it two", "yes", "cancel my last order and get dosa", ""])
 def test_more_than_a_no(text):
     assert not understand.only_declines(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("don't want onion, garlic, peanuts", {"peanut"}),
+        ("can't have onion, garlic, milk", {"dairy"}),
+        ("don't need cheese", {"dairy"}),
+        ("peanut na dena", {"peanut"}),
+        ("cheese na lagana", {"dairy"}),
+        ("doodh wali cheez nahi", {"dairy"}),
+        ("avoid using peanuts", {"peanut"}),
+        ("no crushed peanuts", {"peanut"}),
+        ("no raw onion peanuts please", {"peanut"}),
+        ("no roasted peanuts in it", {"peanut"}),
+        ("don't add crushed peanuts", {"peanut"}),
+        ("allergic to onion peanuts", {"peanut"}),
+        ("no tandoori paneer", {"dairy"}),
+        ("no peanuts or roasted cashews", {"peanut", "tree_nut"}),
+    ],
+)
+def test_refusals_in_longer_lists_and_other_verbs(text, expected):
+    assert set(understand.allergens(text)) & set(understand.KNOWN) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I don't want pizza, paneer tikka and naan",
+        "skip the coke, paneer roll and fries",
+        "don't take long, paneer tikka and naan",
+        "don't order yet, paneer or tofu?",
+        "don't send plates, paneer and naan",
+        "without onion paneer tikka",
+        "paneer to nahi hai",
+        "doodh se problem nahi hai",
+        "no peanuts, want paneer",
+    ],
+)
+def test_a_dish_asked_for_is_not_refused(text):
+    assert not set(understand.allergens(text)) & {"dairy", "soy"}
+
+
+@pytest.mark.parametrize(
+    ("text", "cap"),
+    [
+        ("don't send anything over 300", 300),
+        ("don't bring anything above 300", 300),
+        ("don't send food worth more than 300", 300),
+        ("don't take more than 500", 500),
+        ("can't take it above 300", 300),
+        ("don't add anything over ₹50", 50),
+        ("don't keep me waiting more than 45", None),
+        ("don't add more than 40 rotis", None),
+    ],
+)
+def test_a_cap_with_send_or_take(text, cap):
+    assert understand.price_cap(text) == cap
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("veg nahi chicken chahiye", False),
+        ("I no longer want veg get me mutton", False),
+        ("no wait chicken biryani", False),
+        ("I want chicken not mutton", False),
+        ("can't you get me chicken biryani", False),
+        ("chicken biryani not more than 300", False),
+        ("chicken biryani 300 se zyada nahi", False),
+        ("chicken biryani don't add raita", False),
+        ("chicken biryani teekha nahi", False),
+        ("don't send me chicken", None),
+        ("don't add spicy chicken", None),
+        ("not chicken or mutton", None),
+    ],
+)
+def test_a_not_about_something_else_keeps_the_meat_order(text, expected):
+    assert understand.veg_only(text) is expected
+
+
+@pytest.mark.parametrize("text", ["nahi " * 800, "no crushed " * 360, "milk " * 799 + "nahi", "300 " * 1000])
+def test_a_repeated_word_is_read_quickly(text):
+    start = time.perf_counter()
+    understand.allergens(text), understand.veg_only(text), understand.price_cap(text)
+    assert time.perf_counter() - start < 1  # about 0.1 s here

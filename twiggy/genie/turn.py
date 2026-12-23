@@ -425,7 +425,7 @@ class Turn:
             # Kinds only: a message could hold the user's words or the database's address.
             log.error("turn failed: %s", ", ".join(type(e).__name__ for e in errors))
             known = TurnError("INTERNAL", "Something went wrong on our side. Check your cart and try again.")
-        if self.order and known.code == "INTERNAL":
+        if self.record.get("card") == "placed" and known.code == "INTERNAL":
             known = TurnError("INTERNAL", "Your order is placed, but something else went wrong. See it in Orders.")
         if not self.text:
             self.text = known.message

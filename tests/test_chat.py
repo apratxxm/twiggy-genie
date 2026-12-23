@@ -319,6 +319,22 @@ def test_a_yes_never_counts_for_a_card_that_was_not_shown(chat, model, db, monke
     assert chat.press(turn.one("confirm")).one("order") and orders(db) == 1
 
 
+def test_a_failure_after_a_cancel_does_not_say_the_order_is_placed(chat, model, db, monkeypatch):
+    order = chat.press(card_for(chat, model)).one("order")
+    real = genie_turn._summary
+
+    def broken(name, result):
+        if name == "search_restaurants":
+            raise RuntimeError("no")
+        return real(name, result)
+
+    monkeypatch.setattr(genie_turn, "_summary", broken)
+    model.then(say("", ("cancel_order", {"order_id": order["order_id"]})), say("", ("search_restaurants", {})))
+    turn = chat.send("cancel my order")
+    assert db(select(Order.cancelled_at)) is not None and turn.errors == ["INTERNAL"]
+    assert "is placed" not in turn.one("error")["message"]
+
+
 def test_an_order_is_shown_even_if_saving_right_after_it_fails(chat, model, db, monkeypatch):
     card = card_for(chat, model)
     fail_once(monkeypatch, store, "save", when=lambda state: state.pending is None)
