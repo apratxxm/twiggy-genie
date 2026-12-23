@@ -1,4 +1,4 @@
-import { list, orderLine, reasonText, rupees } from '../format'
+import { list, orderLine, cardAvoiding, reasonText, rupees } from '../format'
 import { Markdown } from '../markdown'
 import type { ChatMessage, Confirm, ToolCall } from '../types'
 
@@ -73,6 +73,7 @@ function Card({ confirm, actions }: { confirm: Confirm; actions: CardActions | n
         <>
           <p>{list(preview.items.map((i) => `${i.quantity} × ${i.name}`))}</p>
           <p className="quiet">To {preview.address}</p>
+          {cardAvoiding(preview.avoiding) && <p>{cardAvoiding(preview.avoiding)}</p>}
         </>
       )}
       <p className="total">

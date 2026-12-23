@@ -29,6 +29,9 @@ export function avoidingLine(avoiding: string[]): { checked: string; unchecked: 
   return { checked: text && text[0].toUpperCase() + text.slice(1), unchecked: list(unchecked) }
 }
 
+/** On the order card, so that an allergy Genie missed shows before the yes. Unchecked ones have their own warning. */
+export const cardAvoiding = (avoiding: string[]) => (avoiding.length ? avoidingLine(avoiding).checked : 'Not avoiding any food')
+
 /** Cart warnings arrive as "CODE: message". */
 export const plainWarning = (warning: string) => warning.replace(/^[A-Z_]+: /, '')
 

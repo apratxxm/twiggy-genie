@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { avoidingLine, TRACKED_ALLERGENS } from '../src/format'
+import { avoidingLine, cardAvoiding, TRACKED_ALLERGENS } from '../src/format'
 import { starters } from '../src/starters'
 
 it('offers the allergens rules.py tracks', () => {
@@ -11,6 +11,12 @@ it('offers the allergens rules.py tracks', () => {
 
 it('says what the bill avoids, and what it cannot check', () => {
   expect(avoidingLine(['peanut', 'tree_nut', 'mustard'])).toEqual({ checked: 'No peanut, no tree nut', unchecked: 'mustard' })
+})
+
+it('says on the order card what is avoided, or that nothing is', () => {
+  expect(cardAvoiding(['peanut'])).toBe('No peanut')
+  expect(cardAvoiding([])).toBe('Not avoiding any food')
+  expect(cardAvoiding(['mustard'])).toBe('')
 })
 
 it('always has one Hinglish starter', () => {

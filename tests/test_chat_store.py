@@ -31,9 +31,9 @@ def test_daily_counts_hold_under_load(concurrent_sessions):
 
 def test_total_model_calls_hold_under_load(concurrent_sessions):
     def used():
-        # Postgres keeps the calls counted by earlier runs today.
+        # Postgres keeps the calls counted by earlier runs. Only today's matter.
         with concurrent_sessions.begin() as session:
-            return session.scalar(select(UsageCounter.count).where(UsageCounter.key == "llm")) or 0
+            return session.scalar(select(UsageCounter.count).where(UsageCounter.key == "llm", UsageCounter.window_start == accounts._today())) or 0
 
     limit = used() + 3
     calls = at_once(*[lambda: run(concurrent_sessions, accounts.count_llm_call, limit)] * 8)

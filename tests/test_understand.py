@@ -211,6 +211,21 @@ def test_more_than_a_no(text):
         ("allergic to onion peanuts", {"peanut"}),
         ("no tandoori paneer", {"dairy"}),
         ("no peanuts or roasted cashews", {"peanut", "tree_nut"}),
+        ("I don't want onion, garlic or peanuts in my food", {"peanut"}),
+        ("no mushrooms or peanuts for my son", {"peanut"}),
+        ("allergic to mushrooms, sesame and prawns so be careful", {"shellfish"}),
+        ("can't have mushrooms, corn or wheat due to my condition", {"gluten"}),
+        ("bina pyaaz, lehsun aur doodh ke kuch do", {"dairy"}),
+        ("no onion or cheese under 250 rupees", {"dairy"}),
+        ("no red meat, pork or shellfish for us", {"shellfish"}),
+        ("no mayo, ketchup or cheese slice", {"dairy"}),
+        ("no pork or egg rolls", {"egg"}),
+        ("no roasted peanuts sprinkled", {"peanut"}),
+        ("I can't touch peanuts", {"peanut"}),
+        ("won't touch egg or fish", {"egg", "fish"}),
+        ("allergic to kiwi, and to peanuts", {"peanut"}),
+        ("allergic to kiwi and also to peanuts", {"peanut"}),
+        ("paneer toh nahi hai allowed", {"dairy"}),
     ],
 )
 def test_refusals_in_longer_lists_and_other_verbs(text, expected):
@@ -229,6 +244,7 @@ def test_refusals_in_longer_lists_and_other_verbs(text, expected):
         "paneer to nahi hai",
         "doodh se problem nahi hai",
         "no peanuts, want paneer",
+        "no onion, garlic or mushroom with paneer",
     ],
 )
 def test_a_dish_asked_for_is_not_refused(text):
@@ -244,7 +260,11 @@ def test_a_dish_asked_for_is_not_refused(text):
         ("don't take more than 500", 500),
         ("can't take it above 300", 300),
         ("don't add anything over ₹50", 50),
+        ("don't add anything over 99", 99),
+        ("won't pay more than 350", 350),
         ("don't keep me waiting more than 45", None),
+        ("don't make me wait over 120", None),
+        ("do not send more than 150 napkins", None),
         ("don't add more than 40 rotis", None),
     ],
 )
@@ -267,13 +287,14 @@ def test_a_cap_with_send_or_take(text, cap):
         ("don't send me chicken", None),
         ("don't add spicy chicken", None),
         ("not chicken or mutton", None),
+        ("veg nahi hai kya", True),
     ],
 )
 def test_a_not_about_something_else_keeps_the_meat_order(text, expected):
     assert understand.veg_only(text) is expected
 
 
-@pytest.mark.parametrize("text", ["nahi " * 800, "no crushed " * 360, "milk " * 799 + "nahi", "300 " * 1000])
+@pytest.mark.parametrize("text", ["nahi " * 800, "no crushed " * 360, "milk " * 799 + "nahi", "no onion, " * 100, "300 " * 1000])
 def test_a_repeated_word_is_read_quickly(text):
     start = time.perf_counter()
     understand.allergens(text), understand.veg_only(text), understand.price_cap(text)
