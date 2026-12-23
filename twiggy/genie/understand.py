@@ -17,6 +17,8 @@ Known limits (no model is involved, these are word patterns):
 - Hinglish that says no before the food ("mat daalo kaju", "nahi chahiye paneer") is missed.
 - Foods named after a refusal count as refused unless they start a dish ("no onion, paneer tikka").
   So "I don't want rice, paneer and dal", which could mean either, blocks dairy.
+- A list also ends at a few ordinary words: in "no oil or butter", "no spicy peanuts" and "sesame and other
+  nuts" the second food is missed.
 - "no extra cheese" isn't read as "no cheese".
 - "no peanuts, chicken biryani" reads like the list "no milk, chicken", so veg only stays on
   if it was on. "no peanuts. chicken biryani" is clear.
@@ -61,7 +63,7 @@ plate plates enough want get give send add make
 from because since as so during while when with under below within right tonight anywhere inside due if ke ever be
 what how can could show find suggest help bring let instead rather thank ok okay bhai yaar kuch""".split())
 # Ordinary words that the spelling check would take for a food ("what" for wheat, "better" for butter).
-NOT_TYPO = set("what better heat bitter batter finish andar bande bada butterfly".split())
+NOT_TYPO = set("what better heat bitter batter finish andar bande bada butterfly pasta".split())
 
 
 def _normalise(text: str) -> str:
@@ -114,15 +116,17 @@ PADDING = re.compile(r"\s+(?:products?|items?|dishes|stuff|oil|sauce|also|either
 LIST_WORD = re.compile(r"\s*(?:(?:no|any|the|also)\s+)?([a-z_']+)")
 # After a food we don't know, "paneer tikka" is a dish asked for, not a refusal: "no onion, paneer tikka".
 # This is the only reason to stop at a known food, so wordings nobody thought of block more, not less.
-DISH = re.compile(r" (?:bhaji|bhature|biryani|bowl|brownie|burger|chaat|chicken|chikki|curry|custard|dosa|dum|fried|fry|"
-                  r"hakka|jamun|kathi|kebab|khichdi|kulcha|makhani|manchurian|masala|momos?|naan|noodles|omelette|"
+DISH = re.compile(r" (?:bhaji|bhature|biryani|bowl|brownie|burger|chaat|(?<=butter )chicken|chikki|curry|custard|"
+                  r"dosa|dum|fried|fry|hakka|jamun|kathi|kebab|khichdi|kulcha|makhani|manchurian|masala|momos?|naan|noodles|omelette|"
                   r"pakoda|paratha|pasta|pav|pizza|pulao|puri|rice|rolls?|roti|salad|sandwich|shake|soup|thali|tikka|upma|"
                   r"vada|wrap)\b")  # fmt: skip
+# Nobody orders a dish right after these, so there it is part of the refusal: "allergic to kiwi, fish curry and nuts".
+STRICT = re.compile(r"all?erg|intoleran|\b(?:eat|eating|have|tolerate|digest|consume|touch)$")
 OR = re.compile(r"\s*(?:,\s*)?(?:\b(?:or|nor|ya)\b|/)")
 MAX_LISTED = 25  # words, so that a long message stays quick to read
 
 
-def _listed_after(text: str, start: int, unknown_too: bool, lookup) -> tuple[list[str], int]:
+def _listed_after(text: str, start: int, unknown_too: bool, lookup, strict: bool) -> tuple[list[str], int]:
     """The foods listed right after a cue, such as "peanuts, soy and milk". Returns where it ends."""
     found: list[str] = []
     first = True
@@ -136,7 +140,7 @@ def _listed_after(text: str, start: int, unknown_too: bool, lookup) -> tuple[lis
         names = lookup(word)
         if not names and (word in NOT_FOOD or len(word) <= 2):
             break
-        if names and not (first or known or joined_by_or) and DISH.match(text, match.end()):
+        if names and not (first or known or joined_by_or or strict) and DISH.match(text, match.end()):
             break
         stop = match.end()
         if names:
@@ -177,7 +181,8 @@ def _refused(text: str, lookup=_lookup) -> tuple[list[str], list[tuple[int, int]
     for cues, unknown_too in ((BEFORE_ANY, True), (BEFORE_KNOWN, False)):
         for cue in cues:
             for match in re.finditer(cue, text):
-                names, end = _listed_after(text, match.end(), unknown_too, lookup)
+                strict = bool(STRICT.search(match.group()))
+                names, end = _listed_after(text, match.end(), unknown_too, lookup, strict)
                 if names:
                     found += names
                     spans.append((match.start(), end))

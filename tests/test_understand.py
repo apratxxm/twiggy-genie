@@ -231,6 +231,13 @@ def test_more_than_a_no(text):
         ("allergic to sesame and peanuts zyx qwv", {"peanut"}),  # an ending nobody thought of
         ("allergic to sesame/peanuts", {"peanut"}),
         ("no pork/fish", {"fish"}),
+        ("no mutton egg chicken", {"egg"}),
+        ("no mutton fish chicken please", {"fish"}),
+        ("we are veg, no meat egg chicken", {"egg"}),
+        ("I don't eat beef, fish curry or prawns", {"fish", "shellfish"}),
+        ("allergic to kiwi, fish curry and nuts", {"fish", "peanut", "tree_nut"}),
+        ("I can't eat mushrooms and egg curry", {"egg"}),
+        ("can't eat bread, wheat pasta or milk", {"gluten", "dairy"}),
         ("no blue cheese for me", {"dairy"}),
         ("no blue cheese dressing", {"dairy"}),
         ("allergic to cow milk what can I eat", {"dairy"}),
