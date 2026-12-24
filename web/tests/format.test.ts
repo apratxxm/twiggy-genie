@@ -21,7 +21,18 @@ it('says on the order card what is avoided, or that nothing is', () => {
 
 it('always has one Hinglish starter', () => {
   for (let hour = 0; hour < 24; hour++) {
-    expect(starters(hour)).toHaveLength(3)
-    expect(starters(hour).some((s) => /kuch|mangwa|hai|khilao/i.test(s))).toBe(true)
+    for (const weather of [null, 'rain', 'hot', 'cold'] as const) {
+      expect(starters(hour, weather)).toHaveLength(3)
+      expect(starters(hour, weather).some((s) => /kuch|mangwa|hai|khilao/i.test(s))).toBe(true)
+    }
   }
+})
+
+it('turns one starter into a weather one', () => {
+  const plain = starters(13)
+  for (const weather of ['rain', 'hot', 'cold'] as const) {
+    const changed = starters(13, weather).filter((s, i) => s !== plain[i])
+    expect(changed).toHaveLength(1)
+  }
+  expect(starters(13, 'rain')[1]).toMatch(/rain/i)
 })

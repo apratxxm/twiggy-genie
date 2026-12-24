@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { api } from '../api'
 import { avoidingLine, orderLine, rupees, statusLabel } from '../format'
 import { starters } from '../starters'
-import type { Profile } from '../types'
+import type { Profile, Weather } from '../types'
 import { useTracking } from '../useTracking'
 import { Composer } from './Composer'
 import { Message, type CardActions } from './Message'
@@ -23,10 +24,19 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
   const [announcement, setAnnouncement] = useState('')
   const spoken = useRef(chat.finished)
   const atBottom = useRef(true)
+  const [weather, setWeather] = useState<Weather>(null)
 
   useEffect(() => {
     void chat.refreshCart()
   }, [chat.refreshCart])
+
+  // Only one suggestion uses it, so a failure is silent.
+  useEffect(() => {
+    api.weather().then(
+      (answer) => setWeather(answer.state),
+      () => {},
+    )
+  }, [])
 
   // Announce a reply once, whole, when its turn ends. Word by word would be noise.
   useEffect(() => {
@@ -116,8 +126,8 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
             <div className="empty">
               <h2 className="ask">What would you like to eat?</h2>
               <ul>
-                {starters(new Date().getHours()).map((text) => (
-                  <li key={text}>
+                {starters(new Date().getHours(), weather).map((text, i) => (
+                  <li key={i}>
                     <button type="button" className="link starter" disabled={locked} onClick={() => chat.send({ message: text })}>
                       {text}
                     </button>

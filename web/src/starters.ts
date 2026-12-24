@@ -1,5 +1,21 @@
-/** Requests to tap on an empty chat, by local hour. One is always Hinglish. */
-export function starters(hour: number): string[] {
+import type { Weather } from './types'
+
+// Dishes that every city has at least one of. Short enough for one line on a phone, so that
+// nothing moves when one arrives.
+const FOR_WEATHER = {
+  rain: 'Rainy day. Get me a hot vada',
+  hot: 'Hot out. A light salad or chaat',
+  cold: 'Cold out. Warm dal or khichdi',
+}
+
+/** Requests to tap on an empty chat, by local hour and weather. One is always Hinglish. */
+export function starters(hour: number, weather: Weather = null): string[] {
+  const picks = byHour(hour)
+  if (weather) picks[1] = FOR_WEATHER[weather]
+  return picks
+}
+
+function byHour(hour: number): string[] {
   if (hour >= 5 && hour < 11)
     return ['Breakfast under ₹200', 'Something light that arrives soon', 'Garam idli ya dosa mangwa do']
   if (hour >= 11 && hour < 16)

@@ -67,6 +67,10 @@ class EvalTokenRequest(BaseModel):
         return body
 
 
+class WeatherOut(BaseModel):
+    state: Literal["rain", "hot", "cold"] | None
+
+
 class TokenOut(BaseModel):
     token: str
     token_type: str = "bearer"

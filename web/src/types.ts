@@ -113,3 +113,5 @@ export interface ChatRequest {
   message?: string
   answer?: { confirmation_id: string; yes: boolean }
 }
+
+export type Weather = 'rain' | 'hot' | 'cold' | null
