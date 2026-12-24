@@ -30,7 +30,7 @@ Genie agent loop (/api/chat) --bearer, in process--> /mcp
 | confirmations | id (random, 128 bit), user_id, cart_version, snapshot (items, prices, address, city, coordinates, budget, second-confirmation reasons, unverified allergens), total, stage (1 or 2), expires_at, used_at |
 | orders | id, confirmation_id (unique), user_id, restaurant_id, snapshot, total, address snapshot, eta_minutes, placed_at, cancelled_at |
 | usage_counters | key (user, IP or global), window_start, count |
-| conversations | id, user_id, turn, claim, pending card, price_cap, veg_only, avoid_allergens |
+| conversations | id, user_id, turn, claim, claimed_at, pending card, price_cap, veg_only, avoid_allergens, asked, showed_food, updated_at |
 | messages | user_id, conversation_id, turn, role, content |
 
 Raw tokens are never stored. Every cart, confirmation and order query filters by the user id from the token. No tool accepts a user id.
@@ -93,12 +93,12 @@ Any refusal rolls back. If the stage 1 response is lost, that id is spent and th
 - **Confirmation gate, in code:** the preview card and the question "Place this order?" are rendered by code from the tool result, never by the model, and end the turn. `place_order` runs only if its id came from the immediately preceding assistant turn and the user's message is a clear yes or a button press.
 - **Second yes:** when `place_order` returns stage 2, code renders the reasons and asks again, and the turn ends. The stage 2 id is kept for the next turn; Genie doesn't preview again.
 - **Limits said in chat:** code extracts a price cap and allergens from the user's message and keeps them for the conversation. Allergens are attached to every add and every preview, so an allergy mentioned after a dish is in the cart still blocks it. For a preview above the cap, code asks "This is ₹340, above your ₹300. Continue?". A clear yes raises the cap to that total, then the normal card is shown.
-- **Ask or act:** if the message names no dish, cuisine, taste, price or time, and there is no cart to refer to, Genie asks one question. If it has at least one of these, it acts and states its assumptions in the preview.
+- **Ask or act:** if the message names no dish, cuisine, taste, price, time or diet, and there is no cart or dish already shown to refer to, Genie asks one question. Otherwise it acts and states its assumptions in the preview.
 - LLM access is one interface with two providers. A quota error moves to the second. Daily caps per user, per IP and globally are counted in Postgres. Eval tokens can't use `/api/chat`; the eval script logs in as normal users against a local instance with its own cap settings.
 
 ## Orders
 
-Status is calculated from `placed_at`, so no background worker is needed: ACCEPTED at 20 s, PREPARING at 60 s, OUT_FOR_DELIVERY at 150 s, DELIVERED at 270 s (configurable). Cancel is allowed only before PREPARING, through a conditional update on `placed_at`. The chat polls for status first. An SSE stream replaces polling only after the mandatory items work.
+Status is calculated from `placed_at`, so no background worker is needed: ACCEPTED at 20 s, PREPARING at 60 s, OUT_FOR_DELIVERY at 150 s, DELIVERED at 270 s (configurable). Cancel is allowed only before PREPARING, through a conditional update on `placed_at`. The chat follows an order over an SSE stream (`GET /api/orders/{id}/events`).
 
 ETA = largest prep time in the cart + distance / 20 km/h. A user without coordinates gets the city centre (mean of that city's restaurants). Eval users also get a default address there.
 
