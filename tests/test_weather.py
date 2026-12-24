@@ -79,6 +79,32 @@ def test_a_failure_is_no_weather(service, answer):
     assert weather.weather_in("Delhi", service.transport) is None
 
 
+class Pieces(httpx2.SyncByteStream):
+    """A good answer that comes one byte at a time, with `wait` called before each, or a very long one."""
+
+    def __init__(self, wait, padding=0):
+        self.body = b'{"current": {"temperature_2m": 40, "weather_code": 0}}' + b" " * padding
+        self.wait, self.sent = wait, 0
+
+    def __iter__(self):
+        for byte in self.body:
+            self.wait()
+            self.sent += 1
+            yield bytes([byte])
+
+
+@pytest.mark.parametrize("seconds, padding, state", [(0, 0, "hot"), (0.5, 0, None), (0, 50_000, None)])
+def test_a_slow_trickle_or_a_huge_answer_is_cut_off(service, clock, seconds, padding, state):
+    def wait():
+        clock[0] += seconds
+
+    pieces = Pieces(wait, padding)
+    service.answer = lambda: httpx2.Response(200, stream=pieces)
+    assert weather.weather_in("Pune", service.transport) == state
+    if state is None:
+        assert pieces.sent <= (5 if seconds else weather.MAX_BYTES + 1)
+
+
 def test_an_unknown_city_asks_nobody(service):
     for city in (None, "", "Jaipur", "pune"):
         assert weather.weather_in(city, service.transport) is None

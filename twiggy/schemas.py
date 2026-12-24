@@ -1,5 +1,6 @@
 """Typed inputs and outputs, shared by the REST routes and the MCP tools."""
 
+import re
 import unicodedata
 from datetime import datetime
 from typing import Annotated, Literal
@@ -202,6 +203,9 @@ class OrderSummary(OrderStatus):
 # Group orders. The guest models list every field a friend may see, and nothing about the host.
 
 
+JOINERS = "\u200c\u200d"  # invisible; some Indian scripts need them inside a word
+
+
 class GuestAdd(Input):
     name: str = Field(max_length=100)
     dish_id: Id
@@ -210,10 +214,17 @@ class GuestAdd(Input):
     @field_validator("name")
     @classmethod
     def plain_name(cls, name: str) -> str:
-        """Letters and their marks in any script (Devanagari vowel signs are marks), and a little punctuation."""
+        """Letters and their marks in any script (Devanagari vowel signs are marks), and a little punctuation.
+
+        A joiner must be inside a word, and marks can't pile up: they would draw over other lines.
+        """
         name = name.strip(" ")
-        kinds = [unicodedata.category(c)[0] for c in name]  # L is a letter, M a mark
-        plain = all(kind in "LM" or c in " -'’" for c, kind in zip(name, kinds))
+        # L is a letter, M a mark, J a joiner, P the punctuation we take, x anything else.
+        kinds = "".join(
+            "J" if c in JOINERS else "P" if c in " -'’" else kind if (kind := unicodedata.category(c)[0]) in "LM" else "x"
+            for c in name
+        )
+        plain = re.fullmatch(r"(?:[LMP]|(?<=[LM])J(?=[LM]))+", kinds) and "MMMMM" not in kinds.replace("J", "")
         if not (len(name) <= 20 and "L" in kinds and plain):
             raise ValueError("Use a name of up to 20 letters.")
         return name

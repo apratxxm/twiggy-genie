@@ -75,12 +75,22 @@ def forget_allergens(session, user_id: int) -> CartOut:
 
 
 def close_group(session, user_id: int) -> None:
-    """Stop sharing the cart. Call with the cart locked.
-
-    Call it whenever the cart's dishes all go, so that an old link never comes back to life.
-    """
+    """Stop sharing the cart. Call with the cart locked. Who added what stays on the bill."""
     query = sql_update(GroupLink).where(GroupLink.user_id == user_id, GroupLink.closed_at.is_(None))
     session.execute(query.values(closed_at=utcnow()))
+
+
+def _end_group(session, user_id: int) -> None:
+    """Call with the cart locked, whenever its dishes all go: an old link must never come back
+    to life, and friends' names aren't kept for longer than the cart they added to."""
+    close_group(session, user_id)
+    _forget_picks(session, user_id)
+
+
+def _forget_picks(session, user_id: int, dish_id: str | None = None) -> None:
+    links = select(GroupLink.token_hash).where(GroupLink.user_id == user_id)
+    query = delete(GroupPick).where(GroupPick.token_hash.in_(links))
+    session.execute(query if dish_id is None else query.where(GroupPick.dish_id == dish_id))
 
 
 def empty_cart(session, cart: Cart) -> None:
@@ -89,7 +99,7 @@ def empty_cart(session, cart: Cart) -> None:
     cart.restaurant_id = None
     cart.avoid_allergens = []
     cart.version += 1
-    close_group(session, cart.user_id)
+    _end_group(session, cart.user_id)
 
 
 def _closed(restaurant: Restaurant) -> ServiceError:
@@ -197,7 +207,7 @@ def add(
             message = "The cart has dishes from another restaurant. Set replace_cart to start over."
             raise ServiceError("DIFFERENT_RESTAURANT", message, 409)
         session.execute(delete(CartItem).where(CartItem.user_id == user_id))
-        close_group(session, user_id)
+        _end_group(session, user_id)
 
     item = session.get(CartItem, (user_id, dish_id))
     if item is None:
@@ -221,12 +231,11 @@ def update(session, user_id: int, dish_id: str, quantity: int) -> CartOut:
 
     if quantity == 0:
         session.delete(item)
-        links = select(GroupLink.token_hash).where(GroupLink.user_id == user_id)
-        session.execute(delete(GroupPick).where(GroupPick.token_hash.in_(links), GroupPick.dish_id == dish_id))
+        _forget_picks(session, user_id, dish_id)
         session.flush()
         if not cart_lines(session, user_id):
             cart.restaurant_id = None  # stated allergies stay: removing a blocked dish must not unblock it
-            close_group(session, user_id)
+            _end_group(session, user_id)
         cart.version += 1
     else:
         dish = session.get(Dish, dish_id)

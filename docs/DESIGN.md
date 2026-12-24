@@ -124,8 +124,9 @@ The host shares a link and friends add dishes to the host's cart. `cart_items` s
 
 - The guest page is `/#/g/<token>`. The token reaches the API in the `X-Group-Token` header, so it isn't in server logs. Guest routes ignore the session cookie.
 - **Guests learn nothing else about the host:** no name, address, diet, allergens, budget, other cart lines or ETA. Their responses have their own schema. Every refusal of a dish (blocked, another restaurant, unknown, closed, too many) reads the same. The list itself is filtered by the host's food rules, and the host is told this when sharing.
+- One thing can still be worked out: a dish stops at 20, so a friend who tries different amounts can tell how many are already in the cart. Each amount that works is added, so the host sees it.
 - **Adding** reads the link, locks the host's cart, reads the link again, then uses the normal cart add, so every rule applies. The pick is written in the same transaction. Lock order is always cart, then group rows.
-- **A link never comes back to life.** Ordering, emptying the cart or replacing it closes it. Expired, closed and unknown links give the same 404.
+- **A link never comes back to life.** Ordering, emptying the cart or replacing it closes it. Expired, closed and unknown links give the same 404. Who added what stays on the bill after sharing stops, and is deleted once the cart is ordered, emptied or replaced.
 - Only the host previews and places. A friend's add bumps the cart version, so an earlier confirmation stops working.
 - Limits: 30 picks per link, 20 of a dish, 30 adds a minute per IP. There is no guest delete; the host removes dishes from the cart.
 - A guest's name (up to 20 letters, any script) is shown in the web app only, never to a model or in MCP output.

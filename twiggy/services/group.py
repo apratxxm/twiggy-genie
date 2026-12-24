@@ -44,25 +44,26 @@ def close(session, user_id: int) -> None:
     carts.close_group(session, user_id)
 
 
-def _picks(session, token_hash: str) -> list[tuple[GroupPick, str]]:
+def _picks(session, *where) -> list[tuple[GroupPick, str]]:
     query = (
         select(GroupPick, Dish.name)
         .join(Dish, GroupPick.dish_id == Dish.id)
-        .where(GroupPick.token_hash == token_hash)
+        .join(GroupLink, GroupPick.token_hash == GroupLink.token_hash)
+        .where(*where)
         .order_by(GroupPick.id)
     )
     return [(pick, name) for pick, name in session.execute(query)]
 
 
 def state(session, user_id: int) -> GroupState:
-    """The host's view: is the cart shared, and who added what."""
+    """The host's view: is the cart shared, and who added what, through earlier links too."""
     link = session.scalar(select(GroupLink).where(GroupLink.user_id == user_id, GroupLink.closed_at.is_(None)))
-    if link is None:
-        return GroupState(status="none", expires_at=None, picks=[])
     picks = [
         HostPick(dish_id=pick.dish_id, guest_name=pick.guest_name, quantity=pick.quantity)
-        for pick, _ in _picks(session, link.token_hash)
+        for pick, _ in _picks(session, GroupLink.user_id == user_id)
     ]
+    if link is None:
+        return GroupState(status="none", expires_at=None, picks=picks)
     status = "open" if link.expires_at > utcnow() else "expired"
     return GroupState(status=status, expires_at=link.expires_at, picks=picks)
 
@@ -95,7 +96,7 @@ def menu(session, token: str) -> GuestMenu:
         ]
     picks = [
         GuestPick(guest_name=pick.guest_name, dish_name=name, quantity=pick.quantity)
-        for pick, name in _picks(session, link.token_hash)
+        for pick, name in _picks(session, GroupPick.token_hash == link.token_hash)
     ]
     return GuestMenu(restaurant_name=restaurant.name, dishes=dishes, picks=picks)
 

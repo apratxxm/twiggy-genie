@@ -4,8 +4,10 @@ import { allergenName, list, rupees } from '../format'
 import type { GuestMenu } from '../types'
 import { useVisiblePoll } from '../useGroup'
 
-// The server checks the same: letters of any script and their marks, spaces, hyphens, apostrophes.
-const NAME = /^(?=.*\p{L})[\p{L}\p{M} '’-]{1,20}$/u
+// The server checks the same: letters of any script and their marks (4 in a row at most), joiners
+// inside a word, spaces, hyphens, apostrophes.
+const NAME =
+  /^(?=.*\p{L})(?!.*(?:\p{M}[\u200c\u200d]?){5})(?:[\p{L}\p{M} '’-]|(?<=[\p{L}\p{M}])[\u200c\u200d](?=[\p{L}\p{M}])){1,20}$/u
 const VEG: Record<string, string> = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
 
 /** One line for each friend and dish, however many taps it took. */

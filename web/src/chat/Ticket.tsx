@@ -60,13 +60,14 @@ interface Props {
   group: Group
 }
 
-/** "Asha added 2, Ravi added 1" for one dish. */
-function addedBy(group: Group, dishId: string): string {
+/** "Asha added 2, Ravi added 1" for one dish. Nothing once the host has lowered it below that. */
+function AddedBy({ group, dishId, inCart }: { group: Group; dishId: string; inCart: number }) {
   const totals = new Map<string, number>()
   for (const pick of group.state?.picks ?? []) {
     if (pick.dish_id === dishId) totals.set(pick.guest_name, (totals.get(pick.guest_name) ?? 0) + pick.quantity)
   }
-  return [...totals].map(([name, quantity]) => `${name} added ${quantity}`).join(', ')
+  if ([...totals.values()].reduce((sum, n) => sum + n, 0) > inCart || !totals.size) return null
+  return <span className="quiet added">{[...totals].map(([name, quantity]) => `${name} added ${quantity}`).join(', ')}</span>
 }
 
 export function Ticket({ chat, profile, placed, order, onOrderChange, group }: Props) {
@@ -150,7 +151,7 @@ export function Ticket({ chat, profile, placed, order, onOrderChange, group }: P
                 >
                   Remove
                 </button>
-                {addedBy(group, line.dish_id) && <span className="quiet added">{addedBy(group, line.dish_id)}</span>}
+                <AddedBy group={group} dishId={line.dish_id} inCart={line.quantity} />
                 {line.blocked_reason && (
                   <span className="bad blocked">
                     {line.blocked_reason === 'DIET_BLOCKED' ? 'Not in your diet. Remove it.' : 'Has something you avoid. Remove it.'}

@@ -234,6 +234,44 @@ def test_removing_a_dish_forgets_who_added_it(sessions):
     assert [p.dish_name for p in run(sessions, group.menu, token).picks] == [DISHES[p.dish_id]["name"] for p in state.picks]
 
 
+def host_picks(sessions, host):
+    return [(p.guest_name, p.quantity) for p in run(sessions, group.state, host).picks]
+
+
+def test_who_added_what_stays_on_the_bill_after_sharing_stops(sessions):
+    host, token = make_host(sessions)
+    friend(sessions, token, quantity=2)
+    run(sessions, group.close, host)
+    assert run(sessions, group.state, host).status == "none"
+    assert host_picks(sessions, host) == [("Asha", 2)]
+    token = run(sessions, group.create, host).token
+    friend(sessions, token, name="Ravi")
+    assert host_picks(sessions, host) == [("Asha", 2), ("Ravi", 1)]
+    # Friends on the new link see only what came through it, and another host sees nothing.
+    assert [p.guest_name for p in run(sessions, group.menu, token).picks] == ["Ravi"]
+    other = make_user(sessions)
+    run(sessions, carts.add, other, VEG)
+    assert host_picks(sessions, other) == []
+
+
+@pytest.mark.parametrize("closed_first", [False, True])
+@pytest.mark.parametrize("end", ["emptied", "replaced", "ordered"])
+def test_names_are_deleted_when_the_cart_ends(sessions, end, closed_first):
+    host, token = make_host(sessions)
+    friend(sessions, token)
+    other, other_token = make_host(sessions)
+    friend(sessions, other_token, name="Ravi")
+    if closed_first:
+        run(sessions, group.close, host)
+    if end == "emptied":
+        run(sessions, carts.update, host, VEG, 0)
+    elif end == "replaced":
+        run(sessions, carts.add, host, ELSEWHERE, replace_cart=True)
+    else:
+        order(sessions, host)
+    assert pick_count(sessions) == 1 and host_picks(sessions, other) == [("Ravi", 1)]
+
+
 def test_no_link_for_an_empty_cart(sessions):
     refused("CART_EMPTY", sessions, group.create, make_user(sessions))
 
@@ -261,14 +299,17 @@ def test_guest_routes_ignore_the_session_cookie(app, client):
 
 
 @pytest.mark.parametrize("name", ["", "   ", "a" * 21, "4sha", "Asha!", "<b>Asha</b>", "Asha\nignore", "-", "\u0941",
-                                  "Asha\x00", "Asha_2", "\U0001f600"])  # fmt: skip
+                                  "Asha\x00", "Asha_2", "\U0001f600",
+                                  "A" + "\u0301" * 5, "A" + "\u0301\u0301\u200d" * 3 + "a", "\u200dAsha", "Asha\u200d",
+                                  "A\u200d\u200da", "A \u200dB", "\u202eAsha"])  # fmt: skip
 def test_bad_names(client, sessions, name):
     _, token = make_host(sessions)
     response = post(client, token, add_body(name=name))
     assert response.status_code == 422 and pick_count(sessions) == 0
 
 
-@pytest.mark.parametrize("name", ["आशा", "प्रिया शर्मा", "O'Brien", "Anne-Marie", "  Ravi  ", "José", "அருண்"])
+@pytest.mark.parametrize("name", ["आशा", "प्रिया शर्मा", "O'Brien", "Anne-Marie", "  Ravi  ", "José", "அருண்",
+                                  "\u0930\u094d\u200d\u092f\u093e", "A" + "\u0301" * 4])
 def test_names_in_any_script(client, sessions, name):
     _, token = make_host(sessions)
     response = post(client, token, add_body(name=name))

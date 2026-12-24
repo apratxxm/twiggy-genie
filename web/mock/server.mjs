@@ -391,17 +391,20 @@ async function api(req, res, path) {
   if (route === 'DELETE /api/mcp-token') return res.writeHead(204).end()
 
   if (route === 'GET /api/group') {
-    if (!u.share || !u.cart.length) return send(res, 200, { status: 'none', expires_at: null, picks: [] })
-    return send(res, 200, { status: 'open', expires_at: u.share.expires_at, picks: u.share.picks })
+    if (!u.cart.length) u.share = u.earlierPicks = null
+    const picks = [...(u.earlierPicks ?? []), ...(u.share?.picks ?? [])]
+    return send(res, 200, { status: u.share ? 'open' : 'none', expires_at: u.share?.expires_at ?? null, picks })
   }
   if (route === 'POST /api/group') {
     const token = `${id()}${id()}`
+    u.earlierPicks = [...(u.earlierPicks ?? []), ...(u.share?.picks ?? [])]
     u.share = { user: u, restaurant: dishes.get(u.cart[0].dish_id).restaurant_id, picks: [] }
     u.share.expires_at = new Date(Date.now() + 2 * 3600_000).toISOString()
     shares.set(token, u.share)
     return send(res, 201, { token, expires_at: u.share.expires_at })
   }
   if (route === 'DELETE /api/group') {
+    u.earlierPicks = [...(u.earlierPicks ?? []), ...(u.share?.picks ?? [])]
     u.share = null
     return res.writeHead(204).end()
   }

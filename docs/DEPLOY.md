@@ -117,7 +117,7 @@ Then, in the Cloud Run console, edit the service and set these variables:
 
 Without `PUBLIC_URL`, outside MCP clients get 421 from `/mcp`.
 
-`TRUST_PROXY` makes the app read the first address in `X-Forwarded-For`. Google's [load balancer](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) keeps whatever the caller put there and adds to the end, and the Cloud Run pages don't say what Cloud Run does. So a caller could probably fake an address and skip the rate limits. Unset, the app should see only the address of Google's front end, so visitors would share the per-address limits: 60 sign-ups and 100 failed logins in 15 minutes, and 60 test tokens a minute.
+`TRUST_PROXY` makes the app read the first address in `X-Forwarded-For`. Google's [load balancer](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) keeps whatever the caller put there and adds to the end, and the Cloud Run pages don't say what Cloud Run does. So a caller could probably fake an address and skip the rate limits. Unset, the app should see only the address of Google's front end, so visitors would share the per-address limits: 60 sign-ups and 100 failed logins in 15 minutes, 60 test tokens a minute, and 30 dishes a minute added through group links.
 
 Cloud Run [streams responses](https://docs.cloud.google.com/run/docs/triggering/https-request) and allows 300 seconds per request [by default](https://docs.cloud.google.com/run/docs/configuring/request-timeout).
 

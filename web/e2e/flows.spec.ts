@@ -341,5 +341,6 @@ test('a friend adds to the bill from a shared link', async ({ page, browser, bas
   await shot(page, '20-bill-shared')
   await page.getByRole('button', { name: 'Stop sharing' }).click()
   await expect(friend.getByRole('heading', { name: 'Link closed' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText('आशा added 1')).toBeVisible() // still on the bill
   await context.close()
 })
