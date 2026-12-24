@@ -1,0 +1,10 @@
+# Nothing goes into the build unless it is listed here, so a stray database or key file stays out.
+*
+!requirements.txt
+!twiggy
+!web
+web/node_modules
+web/dist
+**/__pycache__
+**/.env*
+**/*.db
