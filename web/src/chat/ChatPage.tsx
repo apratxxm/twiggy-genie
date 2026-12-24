@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { avoidingLine, orderLine, rupees, statusLabel } from '../format'
 import { starters } from '../starters'
 import type { Profile } from '../types'
+import type { Group } from '../useGroup'
 import { useTracking } from '../useTracking'
 import { Composer } from './Composer'
 import { Message, type CardActions } from './Message'
@@ -12,7 +13,7 @@ import { canSpeak, recognitionClass, speak } from './voice'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
+export function ChatPage({ chat, profile, group }: { chat: Chat; profile: Profile; group: Group }) {
   const { state } = chat
   const locked = isLocked(state)
   const placed = lastOrder(state.messages)
@@ -74,7 +75,14 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
         : `Your bill: empty${cart.avoiding.length ? `. ${avoidingLine(cart.avoiding).checked}` : ''}`
 
   const ticket = (
-    <Ticket chat={chat} profile={profile} placed={placed} order={tracking.order} onOrderChange={tracking.update} />
+    <Ticket
+      chat={chat}
+      profile={profile}
+      group={group}
+      placed={placed}
+      order={tracking.order}
+      onOrderChange={tracking.update}
+    />
   )
   // On a phone the ticket lives in the sheet, so it is only in the page once.
   const wide = useWide()

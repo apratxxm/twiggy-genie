@@ -517,7 +517,8 @@ legend {
 .remove {
   justify-self: end;
 }
-.blocked {
+.blocked,
+.added {
   grid-column: 1 / -1;
 }
 .total {
@@ -539,6 +540,20 @@ legend {
 }
 .ticket-avoiding .link {
   line-height: 1.35;
+}
+.ticket-share {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--edge);
+}
+.ticket-share input {
+  align-self: stretch;
+}
+.ticket-share .row {
+  column-gap: 20px;
 }
 .tracking {
   display: flex;
@@ -581,6 +596,46 @@ legend {
   justify-content: space-between;
   gap: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A shared cart, as a friend sees it */
+.group {
+  width: calc(100% - 32px);
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-top: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.group-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.group-menu label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.group-menu .line .button {
+  justify-self: end;
+}
+.group .ticket {
+  scroll-margin-top: 12px;
+}
+/* Over the page, so the list doesn't jump when the connection drops. */
+.offline {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--edge);
+  padding: 8px 16px;
+  text-align: center;
 }
 
 /* Phone: the ticket behind a summary bar */
@@ -629,6 +684,19 @@ legend {
 }
 
 @media (min-width: 860px) {
+  .group {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    column-gap: 32px;
+    align-items: start;
+    padding-bottom: 32px;
+  }
+  .group .ticket {
+    position: sticky;
+    top: 16px;
+  }
+  .group .dock {
+    display: none;
+  }
   .chat {
     flex-direction: row;
     gap: 32px;

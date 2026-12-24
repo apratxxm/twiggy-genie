@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { ApiError, api, setOnLoggedOut } from './api'
 import { ChatPage } from './chat/ChatPage'
 import { useChat } from './chat/useChat'
+import { GroupOrder } from './pages/GroupOrder'
 import { Login } from './pages/Login'
 import { McpToken } from './pages/McpToken'
 import { Orders } from './pages/Orders'
 import { ProfileForm } from './pages/ProfileForm'
 import type { Profile } from './types'
+import { useGroup } from './useGroup'
 
 // Hash routes, so the server only ever has to serve index.html at "/".
 const subscribe = (change: () => void) => {
@@ -16,6 +18,13 @@ const subscribe = (change: () => void) => {
 const usePath = () => useSyncExternalStore(subscribe, () => location.hash.slice(1) || '/')
 
 export function App() {
+  const path = usePath()
+  // A friend with a shared link needs no account, so no profile is asked for.
+  if (path.startsWith('/g/')) return <GroupOrder key={path} token={path.slice(3)} />
+  return <Account />
+}
+
+function Account() {
   // undefined while we find out, null when logged out.
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined)
   const [error, setError] = useState('')
@@ -70,6 +79,7 @@ function Shell({ profile, onProfile }: { profile: Profile; onProfile: (p: Profil
   const path = usePath()
   // Lives here, so a turn carries on while another page is open.
   const chat = useChat()
+  const group = useGroup(chat.state.cart, chat.refreshCart)
   const [error, setError] = useState('')
   const link = (to: string, label: string) => (
     <a href={`#${to}`} aria-current={path === to ? 'page' : undefined}>
@@ -124,7 +134,7 @@ function Shell({ profile, onProfile }: { profile: Profile; onProfile: (p: Profil
           </main>
         ) : (
           <main>
-            <ChatPage chat={chat} profile={profile} />
+            <ChatPage chat={chat} profile={profile} group={group} />
           </main>
         )}
       </div>

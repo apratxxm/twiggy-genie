@@ -28,6 +28,7 @@ const dishes = new Map(data('dishes').map((d) => [d.id, d]))
 
 const users = new Map() // by email
 const sessions = new Map() // cookie -> user
+const shares = new Map() // link token -> shared cart
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const id = () => randomBytes(8).toString('hex')
 
@@ -340,6 +341,31 @@ async function api(req, res, path) {
     return startSession(res, user, 200)
   }
 
+  if (path === '/api/group/guest') {
+    const share = shares.get(req.headers['x-group-token'])
+    if (!share || share.user.share !== share || !share.user.cart.length)
+      throw new Refusal(404, 'LINK_NOT_FOUND', "This link isn't open any more. Ask your friend for a new one.")
+    const host = share.user
+    if (req.method === 'POST') {
+      const { name, dish_id, quantity } = await readBody(req)
+      const d = dishes.get(dish_id)
+      if (!d || d.restaurant_id !== share.restaurant || !fits(host, d))
+        throw new Refusal(409, 'NOT_AVAILABLE', "That can't be added to this order. Try a smaller number or another dish.")
+      const line = host.cart.find((i) => i.dish_id === dish_id)
+      if (line) line.quantity += quantity
+      else host.cart.push({ dish_id, quantity })
+      host.version++
+      share.picks.push({ dish_id, guest_name: name, quantity })
+    }
+    return send(res, 200, {
+      restaurant_name: restaurants.get(share.restaurant).name,
+      dishes: [...dishes.values()]
+        .filter((d) => d.restaurant_id === share.restaurant && fits(host, d))
+        .map((d) => ({ dish_id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, allergens: d.allergens })),
+      picks: share.picks.map((p) => ({ guest_name: p.guest_name, dish_name: dishes.get(p.dish_id).name, quantity: p.quantity })),
+    })
+  }
+
   const token = /(?:^|; )session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
   const u = sessions.get(token)
   if (route === 'POST /api/logout') {
@@ -363,6 +389,22 @@ async function api(req, res, path) {
   if (route === 'POST /api/mcp-token')
     return send(res, 201, { token: `mock_${id()}${id()}`, token_type: 'bearer', expires_at: new Date(Date.now() + 90 * 864e5) })
   if (route === 'DELETE /api/mcp-token') return res.writeHead(204).end()
+
+  if (route === 'GET /api/group') {
+    if (!u.share || !u.cart.length) return send(res, 200, { status: 'none', expires_at: null, picks: [] })
+    return send(res, 200, { status: 'open', expires_at: u.share.expires_at, picks: u.share.picks })
+  }
+  if (route === 'POST /api/group') {
+    const token = `${id()}${id()}`
+    u.share = { user: u, restaurant: dishes.get(u.cart[0].dish_id).restaurant_id, picks: [] }
+    u.share.expires_at = new Date(Date.now() + 2 * 3600_000).toISOString()
+    shares.set(token, u.share)
+    return send(res, 201, { token, expires_at: u.share.expires_at })
+  }
+  if (route === 'DELETE /api/group') {
+    u.share = null
+    return res.writeHead(204).end()
+  }
 
   if (route === 'GET /api/cart') return send(res, 200, cartOf(u))
   if (route === 'DELETE /api/cart/allergens') {

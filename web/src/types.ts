@@ -113,3 +113,16 @@ export interface ChatRequest {
   message?: string
   answer?: { confirmation_id: string; yes: boolean }
 }
+
+export interface GroupState {
+  status: 'none' | 'open' | 'expired'
+  expires_at: string | null
+  picks: { dish_id: string; guest_name: string; quantity: number }[]
+}
+
+/** All a friend with a link is told. */
+export interface GuestMenu {
+  restaurant_name: string
+  dishes: { dish_id: string; name: string; price: number; veg_type: string; allergens: string[] }[]
+  picks: { guest_name: string; dish_name: string; quantity: number }[]
+}

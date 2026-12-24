@@ -1,5 +1,15 @@
 import { SseParser } from './sse'
-import type { Cart, ChatEvent, ChatRequest, ConversationView, OrderEvent, OrderSummary, Profile } from './types'
+import type {
+  Cart,
+  ChatEvent,
+  ChatRequest,
+  ConversationView,
+  GroupState,
+  GuestMenu,
+  OrderEvent,
+  OrderSummary,
+  Profile,
+} from './types'
 
 export class ApiError extends Error {
   constructor(
@@ -31,12 +41,12 @@ async function toError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message)
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
@@ -47,6 +57,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 const id = encodeURIComponent
+// In a header, not the path, so that the link's token stays out of server logs.
+const link = (token: string) => ({ 'X-Group-Token': token })
 
 export const api = {
   signup: (email: string, password: string) => request<Profile>('POST', '/api/signup', { email, password }),
@@ -59,6 +71,12 @@ export const api = {
   cart: () => request<Cart>('GET', '/api/cart'),
   setQuantity: (dishId: string, quantity: number) => request<Cart>('PUT', `/api/cart/items/${id(dishId)}`, { quantity }),
   forgetAllergens: () => request<Cart>('DELETE', '/api/cart/allergens'),
+  group: () => request<GroupState>('GET', '/api/group'),
+  shareGroup: () => request<{ token: string; expires_at: string }>('POST', '/api/group'),
+  stopGroup: () => request<void>('DELETE', '/api/group'),
+  guestMenu: (token: string) => request<GuestMenu>('GET', '/api/group/guest', undefined, link(token)),
+  guestAdd: (token: string, name: string, dishId: string) =>
+    request<GuestMenu>('POST', '/api/group/guest', { name, dish_id: dishId, quantity: 1 }, link(token)),
   orders: () => request<OrderSummary[]>('GET', '/api/orders'),
   order: (orderId: string) => request<OrderEvent>('GET', `/api/orders/${id(orderId)}`),
   cancelOrder: (orderId: string) => request<OrderEvent>('POST', `/api/orders/${id(orderId)}/cancel`),

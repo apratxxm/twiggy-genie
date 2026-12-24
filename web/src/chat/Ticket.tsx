@@ -2,6 +2,8 @@ import { api } from '../api'
 import { allergenName, avoidingLine, list, plainWarning, rupees } from '../format'
 import { Tracking } from '../Tracking'
 import type { Cart, ChatMessage, OrderEvent, Preview, Profile } from '../types'
+import type { Group } from '../useGroup'
+import { Share } from './Share'
 import type { Chat } from './useChat'
 
 export interface Placed {
@@ -55,9 +57,19 @@ interface Props {
   placed: Placed | null
   order: OrderEvent | null
   onOrderChange: (order: OrderEvent) => void
+  group: Group
 }
 
-export function Ticket({ chat, profile, placed, order, onOrderChange }: Props) {
+/** "Asha added 2, Ravi added 1" for one dish. */
+function addedBy(group: Group, dishId: string): string {
+  const totals = new Map<string, number>()
+  for (const pick of group.state?.picks ?? []) {
+    if (pick.dish_id === dishId) totals.set(pick.guest_name, (totals.get(pick.guest_name) ?? 0) + pick.quantity)
+  }
+  return [...totals].map(([name, quantity]) => `${name} added ${quantity}`).join(', ')
+}
+
+export function Ticket({ chat, profile, placed, order, onOrderChange, group }: Props) {
   const { cart, phase, serverBusy } = chat.state
   if (!cart) return <div className="ticket" aria-busy="true" />
   const locked = phase !== 'idle' || serverBusy
@@ -138,6 +150,7 @@ export function Ticket({ chat, profile, placed, order, onOrderChange }: Props) {
                 >
                   Remove
                 </button>
+                {addedBy(group, line.dish_id) && <span className="quiet added">{addedBy(group, line.dish_id)}</span>}
                 {line.blocked_reason && (
                   <span className="bad blocked">
                     {line.blocked_reason === 'DIET_BLOCKED' ? 'Not in your diet. Remove it.' : 'Has something you avoid. Remove it.'}
@@ -161,6 +174,7 @@ export function Ticket({ chat, profile, placed, order, onOrderChange }: Props) {
             {plainWarning(warning)}
           </p>
         ))}
+      {cart.items.length > 0 && <Share group={group} />}
       {order && placed && cart.items.length > 0 && !['DELIVERED', 'CANCELLED'].includes(order.status) && (
         <p>
           <a href="#/orders">Your earlier order is on its way</a>
