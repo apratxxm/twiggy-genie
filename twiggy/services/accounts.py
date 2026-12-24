@@ -26,6 +26,7 @@ EVAL_LIMIT_PER_MINUTE = 60
 LOGIN_FAILURE_LIMIT = 10  # per email and IP
 LOGIN_FAILURE_LIMIT_PER_IP = 100
 SIGNUP_LIMIT_PER_IP = 60
+GUEST_ADD_LIMIT_PER_MINUTE = 30
 LOGIN_WINDOW = timedelta(minutes=15)
 
 hasher = PasswordHasher()
@@ -160,6 +161,12 @@ def count_eval_request(session, ip: str) -> bool:
 def count_signup(session, ip: str) -> bool:
     """Count this signup. False means over the limit."""
     return _count(session, f"signup:{ip}", _login_window()) <= SIGNUP_LIMIT_PER_IP
+
+
+def count_guest_add(session, ip: str) -> bool:
+    """Count one add through a shared link. False means over the limit."""
+    window = utcnow().replace(second=0, microsecond=0)
+    return _count(session, f"group:{ip}", window) <= GUEST_ADD_LIMIT_PER_MINUTE
 
 
 def _today():

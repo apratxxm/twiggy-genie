@@ -3,10 +3,10 @@
 from sqlalchemy import delete, select, update as sql_update
 
 from twiggy import rules
-from twiggy.db import upsert_insert
+from twiggy.db import upsert_insert, utcnow
 from twiggy.errors import ServiceError
 from twiggy.geo import distance_km, eta_minutes
-from twiggy.models import Cart, CartItem, Conversation, Dish, Restaurant, User
+from twiggy.models import Cart, CartItem, Conversation, Dish, GroupLink, GroupPick, Restaurant, User
 from twiggy.schemas import CartLine, CartOut
 from twiggy.services import catalogue
 
@@ -74,12 +74,22 @@ def forget_allergens(session, user_id: int) -> CartOut:
     return view(session, user_id)
 
 
+def close_group(session, user_id: int) -> None:
+    """Stop sharing the cart. Call with the cart locked.
+
+    Call it whenever the cart's dishes all go, so that an old link never comes back to life.
+    """
+    query = sql_update(GroupLink).where(GroupLink.user_id == user_id, GroupLink.closed_at.is_(None))
+    session.execute(query.values(closed_at=utcnow()))
+
+
 def empty_cart(session, cart: Cart) -> None:
     """After an order is placed: no dishes, and the allergies said for that order are done with."""
     session.execute(delete(CartItem).where(CartItem.user_id == cart.user_id))
     cart.restaurant_id = None
     cart.avoid_allergens = []
     cart.version += 1
+    close_group(session, cart.user_id)
 
 
 def _closed(restaurant: Restaurant) -> ServiceError:
@@ -187,6 +197,7 @@ def add(
             message = "The cart has dishes from another restaurant. Set replace_cart to start over."
             raise ServiceError("DIFFERENT_RESTAURANT", message, 409)
         session.execute(delete(CartItem).where(CartItem.user_id == user_id))
+        close_group(session, user_id)
 
     item = session.get(CartItem, (user_id, dish_id))
     if item is None:
@@ -210,9 +221,12 @@ def update(session, user_id: int, dish_id: str, quantity: int) -> CartOut:
 
     if quantity == 0:
         session.delete(item)
+        links = select(GroupLink.token_hash).where(GroupLink.user_id == user_id)
+        session.execute(delete(GroupPick).where(GroupPick.token_hash.in_(links), GroupPick.dish_id == dish_id))
         session.flush()
         if not cart_lines(session, user_id):
             cart.restaurant_id = None  # stated allergies stay: removing a blocked dish must not unblock it
+            close_group(session, user_id)
         cart.version += 1
     else:
         dish = session.get(Dish, dish_id)

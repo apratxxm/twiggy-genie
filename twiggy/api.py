@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Query, Request, Response
+from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, Response
 
 from twiggy.errors import ServiceError
 from twiggy.schemas import (
@@ -11,6 +11,10 @@ from twiggy.schemas import (
     CartQuantity,
     Credentials,
     EvalTokenRequest,
+    GroupLinkOut,
+    GroupState,
+    GuestAdd,
+    GuestMenu,
     Id,
     Menu,
     OrderStatus,
@@ -21,7 +25,7 @@ from twiggy.schemas import (
     SearchResults,
     TokenOut,
 )
-from twiggy.services import accounts, carts, catalogue, orders
+from twiggy.services import accounts, carts, catalogue, group, orders
 
 COOKIE = "session"
 
@@ -171,6 +175,49 @@ def update_cart_item(dish_id: Id, body: CartQuantity, user_id: UserId, request: 
 def forget_allergens(user_id: UserId, request: Request) -> CartOut:
     with request.app.state.sessions.begin() as db:
         return carts.forget_allergens(db, user_id)
+
+
+@router.post("/group", status_code=201)
+def share_cart(user_id: UserId, request: Request) -> GroupLinkOut:
+    with request.app.state.sessions.begin() as db:
+        return group.create(db, user_id)
+
+
+@router.get("/group")
+def group_state(user_id: UserId, request: Request) -> GroupState:
+    with request.app.state.sessions.begin() as db:
+        return group.state(db, user_id)
+
+
+@router.delete("/group", status_code=204)
+def stop_sharing(user_id: UserId, request: Request) -> None:
+    with request.app.state.sessions.begin() as db:
+        group.close(db, user_id)
+
+
+# The guest routes take no cookie: the link's token is all they know about anyone. It comes in
+# a header, so that it isn't written to access logs with the path.
+GroupToken = Annotated[str, Header(alias="X-Group-Token")]
+
+
+def guest_rate_limit(request: Request) -> None:
+    """A dependency, so that adds with a bad body are counted too."""
+    with request.app.state.sessions.begin() as db:
+        allowed = accounts.count_guest_add(db, _client_ip(request))
+    if not allowed:
+        raise ServiceError("RATE_LIMITED", "Too many adds from here. Try again in a minute.", 429)
+
+
+@router.get("/group/guest")
+def guest_menu(request: Request, token: GroupToken = "") -> GuestMenu:
+    with request.app.state.sessions.begin() as db:
+        return group.menu(db, token)
+
+
+@router.post("/group/guest", dependencies=[Depends(guest_rate_limit)])
+def guest_add(body: GuestAdd, request: Request, token: GroupToken = "") -> GuestMenu:
+    with request.app.state.sessions.begin() as db:
+        return group.add(db, token, body)
 
 
 @router.get("/orders")

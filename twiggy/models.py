@@ -87,6 +87,30 @@ class CartItem(Base):
     quantity: Mapped[int]
 
 
+class GroupLink(Base):
+    """A shared link through which friends add to one user's cart."""
+
+    __tablename__ = "group_links"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)  # sha256; the raw token is never stored
+    user_id: Mapped[int] = user_fk(index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class GroupPick(Base):
+    """Who added what. cart_items alone says what is ordered."""
+
+    __tablename__ = "group_picks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(ForeignKey("group_links.token_hash"), index=True)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    quantity: Mapped[int]
+    guest_name: Mapped[str]  # typed by a stranger: shown in the web app, never sent to a model
+
+
 class Confirmation(Base):
     __tablename__ = "confirmations"
 

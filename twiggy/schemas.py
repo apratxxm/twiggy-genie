@@ -1,9 +1,10 @@
 """Typed inputs and outputs, shared by the REST routes and the MCP tools."""
 
+import unicodedata
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 AllergenList = Annotated[list[Annotated[str, StringConstraints(max_length=40)]], Field(max_length=20)]
@@ -185,3 +186,60 @@ class OrderSummary(OrderStatus):
     restaurant_name: str
     total: int
     placed_at: datetime
+
+
+# Group orders. The guest models list every field a friend may see, and nothing about the host.
+
+
+class GuestAdd(Input):
+    name: str = Field(max_length=100)
+    dish_id: Id
+    quantity: int = Field(ge=1, le=20)
+
+    @field_validator("name")
+    @classmethod
+    def plain_name(cls, name: str) -> str:
+        """Letters and their marks in any script (Devanagari vowel signs are marks), and a little punctuation."""
+        name = name.strip(" ")
+        kinds = [unicodedata.category(c)[0] for c in name]  # L is a letter, M a mark
+        plain = all(kind in "LM" or c in " -'’" for c, kind in zip(name, kinds))
+        if not (len(name) <= 20 and "L" in kinds and plain):
+            raise ValueError("Use a name of up to 20 letters.")
+        return name
+
+
+class GuestDish(BaseModel):
+    dish_id: str
+    name: str
+    price: int
+    veg_type: str
+    allergens: list[str]
+
+
+class GuestPick(BaseModel):
+    guest_name: str
+    dish_name: str
+    quantity: int
+
+
+class GuestMenu(BaseModel):
+    restaurant_name: str
+    dishes: list[GuestDish]
+    picks: list[GuestPick]
+
+
+class GroupLinkOut(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class HostPick(BaseModel):
+    dish_id: str
+    guest_name: str
+    quantity: int
+
+
+class GroupState(BaseModel):
+    status: Literal["none", "open", "expired"]
+    expires_at: datetime | None
+    picks: list[HostPick]
