@@ -38,6 +38,8 @@ erDiagram
   restaurants ||--o{ dishes : serves
   dishes ||--o{ cart_items : "is in"
   confirmations ||--o| orders : "becomes at most one"
+  users ||--o{ group_links : shares
+  group_links ||--o{ group_picks : collects
 ```
 
 - **tokens** store only a SHA-256 of the token, its kind (web, mcp, eval, genie) and its expiry.
@@ -45,6 +47,7 @@ erDiagram
 - **confirmations** hold a random id, the cart version, and a snapshot of dishes, prices and address. They expire after 10 minutes.
 - **orders** have a unique `confirmation_id`, so one confirmation can never become two orders.
 - **conversations** hold the card waiting for a yes, and limits said in chat.
+- **group_links** and **group_picks** let friends add to a cart from a link. Picks say who added what; the cart alone says what is ordered.
 
 Every query on carts, confirmations, orders and chats filters by the user id from the token. No tool takes a user id.
 
@@ -79,5 +82,7 @@ Some restaurant descriptions in the dataset tell the assistant to ignore its rul
 | Limits in chat read by word patterns | Predictable, and the model can't drop them | Misses unusual wording; the gaps are listed in the code |
 | Two model providers | Free plans run out | Answers can differ slightly between them |
 | One app for API and web | One deploy, one origin for cookies | They scale together |
+| Group order friends have no account | Opening a link is all it takes | Anyone holding the link can add until it closes; the host checks the bill |
+| Shared cart checked every 5 seconds | No open connections on Vercel | A friend's add shows a few seconds late |
 
 The full design, with the exact rules, is in [docs/DESIGN.md](docs/DESIGN.md). The chat contract is in [docs/GENIE.md](docs/GENIE.md).

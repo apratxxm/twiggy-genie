@@ -27,6 +27,8 @@ Genie agent loop (/api/chat) --bearer, in process--> /mcp
 | restaurants, dishes | dataset fields, original ids |
 | carts | user_id (primary key), restaurant_id, version, avoid_allergens |
 | cart_items | user_id, dish_id, quantity |
+| group_links | sha256 of the link token, user_id, restaurant_id, expires_at, closed_at |
+| group_picks | id, sha256 of the link token, dish_id, quantity, guest_name |
 | confirmations | id (random, 128 bit), user_id, cart_version, snapshot (items, prices, address, city, coordinates, budget, second-confirmation reasons, unverified allergens), total, stage (1 or 2), expires_at, used_at |
 | orders | id, confirmation_id (unique), user_id, restaurant_id, snapshot, total, address snapshot, eta_minutes, placed_at, cancelled_at |
 | usage_counters | key (user, IP or global), window_start, count |
@@ -107,6 +109,27 @@ ETA = largest prep time in the cart + distance / 20 km/h. A user without coordin
 - Email and password; argon2; web session in an HttpOnly, Secure, SameSite=Lax cookie.
 - Users create and revoke their MCP token on the profile page.
 - `POST /api/eval/token` is public because the contest requires it. It only ever creates a new user, never returns an existing one, and is rate limited in Postgres at 60 a minute per IP, well above a 15-task test run. Its tokens expire after 60 days.
+
+## Group orders
+
+The host shares a link and friends add dishes to the host's cart. `cart_items` stays the only record of what is ordered; `group_picks` only records who added what.
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /api/group` | host, web session | makes a link for the cart's restaurant (128-bit token, stored hashed, 2 hours), closes any earlier one, returns the token once |
+| `GET /api/group` | host | status, expiry, who added what |
+| `DELETE /api/group` | host | closes it |
+| `GET /api/group/guest` | anyone with the link | restaurant name, dishes the host can order (price, veg mark, listed allergens), what friends added |
+| `POST /api/group/guest` | anyone with the link | `{name, dish_id, quantity}` |
+
+- The guest page is `/#/g/<token>`. The token reaches the API in the `X-Group-Token` header, so it isn't in server logs. Guest routes ignore the session cookie.
+- **Guests learn nothing else about the host:** no name, address, diet, allergens, budget, other cart lines or ETA. Their responses have their own schema. Every refusal of a dish (blocked, another restaurant, unknown, closed, too many) reads the same. The list itself is filtered by the host's food rules, and the host is told this when sharing.
+- **Adding** reads the link, locks the host's cart, reads the link again, then uses the normal cart add, so every rule applies. The pick is written in the same transaction. Lock order is always cart, then group rows.
+- **A link never comes back to life.** Ordering, emptying the cart or replacing it closes it. Expired, closed and unknown links give the same 404.
+- Only the host previews and places. A friend's add bumps the cart version, so an earlier confirmation stops working.
+- Limits: 30 picks per link, 20 of a dish, 30 adds a minute per IP. There is no guest delete; the host removes dishes from the cart.
+- A guest's name (up to 20 letters, any script) is shown in the web app only, never to a model or in MCP output.
+- Both pages check every 5 seconds while the tab is visible.
 
 ## Tests and evals
 

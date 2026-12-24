@@ -90,7 +90,8 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Suggestions from past orders and the time of day | Built |
 | Live order tracking (SSE) | Built |
 | Voice in and out, Hinglish | Built, not tested on a real microphone |
-| Group orders, weather | Not built |
+| Group orders | Share a link from the bill; friends add dishes without an account |
+| Weather | Not built |
 
 ## Good to know
 

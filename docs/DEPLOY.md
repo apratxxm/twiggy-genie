@@ -32,6 +32,7 @@ Remove-Item Env:DATABASE_URL
 `Read-Host` asks for the string, so it stays out of your PowerShell history.
 It should print `120 restaurants, 3000 dishes`. Running it again is safe.
 It creates missing tables but does not change existing ones.
+Run it before deploying a version that adds tables, such as the two for group orders.
 
 ## 3. Vercel
 
