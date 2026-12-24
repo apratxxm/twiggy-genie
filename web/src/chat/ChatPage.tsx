@@ -134,6 +134,14 @@ export function ChatPage({ chat, profile }: { chat: Chat; profile: Profile }) {
                   </li>
                 ))}
               </ul>
+              {weather && (
+                <p className="quiet">
+                  Weather from{' '}
+                  <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+                    Open-Meteo
+                  </a>
+                </p>
+              )}
             </div>
           )}
           {!state.loaded && !state.notice && <p className="quiet">Loading your chat…</p>}
