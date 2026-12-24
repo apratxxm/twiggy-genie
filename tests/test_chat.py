@@ -379,6 +379,40 @@ def test_a_filled_cart_always_ends_in_a_card(chat, model, db):
     assert len(model.requests) == 2 and orders(db) == 0
 
 
+def test_a_typed_yes_to_the_models_question_does_not_order(chat, model, db):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added. Want a raita too?"))
+    card = chat.send("lunch").one("confirm")
+    model.then(say("Which raita?"))
+    turn = chat.send("yes")
+    assert orders(db) == 0 and not turn.all("order") and len(model.requests) == 3
+    assert card["confirmation_id"]
+
+
+def test_the_button_still_orders_after_a_question(chat, model, db):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added. Want a raita too?"))
+    chat.press(chat.send("lunch").one("confirm"))
+    assert orders(db) == 1
+
+
+def test_a_promise_after_adding_shows_the_card_and_adds_nothing_more(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added. Let me show you the preview."))
+    turn = chat.send("lunch")
+    assert turn.one("confirm") and len(model.requests) == 2
+    assert turn.all("cart")[-1]["items"][0]["quantity"] == 1
+
+
+def test_no_card_when_the_user_said_not_to_order_yet(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added."))
+    assert not chat.send("just add lunch to my cart, don't order").all("confirm")
+
+
+def test_no_card_after_a_removal(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN, "quantity": 2}), ("update_cart_item", {"dish_id": PLAIN, "quantity": 1})), say("Done."))  # fmt: skip
+    assert chat.send("lunch").one("confirm")
+    model.then(say("", ("update_cart_item", {"dish_id": PLAIN, "quantity": 0})), say("Removed."))
+    assert not chat.send("remove it").all("confirm")
+
+
 def test_no_card_when_nothing_was_added(chat, model):
     model.then(say("", ("add_to_cart", {"dish_id": "D9999"})), say("That dish isn't there."))
     turn = chat.send("lunch")
@@ -412,7 +446,9 @@ def test_a_promise_without_a_call_is_sent_back_once(chat, model):
     ]
 
 
-@pytest.mark.parametrize("text", ["Let me know what you like.", "I'll be here.", "Shall I search? I'll look for dosa."])
+@pytest.mark.parametrize("text", ["Let me know what you like.", "I'll be here.", "Shall I search? I'll look for dosa.",
+                                  "Say the word and I'll add it.", "If you want something else, I'll look again.",
+                                  "Set your address and I'll find something nearby.", "I'll add it."])
 def test_what_is_not_a_promise_ends_the_turn(chat, model, text):
     model.then(say(text))
     chat.send("lunch")

@@ -19,7 +19,7 @@ CONFIRMATION_LIFETIME = timedelta(minutes=10)
 def recheck_cart(session, user: User) -> list[ServiceError]:
     """Why this cart can't be ordered right now. Empty means it can."""
     if not carts.cart_lines(session, user.id):
-        return [ServiceError("CART_EMPTY", "The cart is empty.", 409)]
+        return [ServiceError("CART_EMPTY", "The cart is empty. Add a dish to it first.", 409)]
     problems = carts.cart_problems(session, user)
     if not user.city:
         problems.append(ServiceError("CITY_REQUIRED", "Set a city on the profile before ordering.", 409))

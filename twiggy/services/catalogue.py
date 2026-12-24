@@ -79,7 +79,7 @@ def _words(query: str | None) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in (query or "").lower().split()]
 
 
-def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules.Allergens, unsafe: int) -> str:
+def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules.Allergens, unsafe: int, jain: bool) -> str:
     """Why, and what to change, so that an assistant doesn't have to guess. `unsafe` counts
     the dishes that matched but that this user can't have."""
     if unsafe:
@@ -94,9 +94,12 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
         return f"No such cuisine. Use one of: {', '.join(cuisines)}."
     if filters.query:
         words = _words(filters.query)
-        named = select(Dish.name).join(Restaurant).where(Restaurant.city == user.city, Restaurant.is_open)
-        names = " | ".join(session.scalars(named.distinct())).lower()
-        missing = [word for word in words if word not in names]
+        named = select(Dish.name, Restaurant.name, Restaurant.cuisine).join(Restaurant)
+        rows = session.execute(named.where(Restaurant.city == user.city, Restaurant.is_open).distinct()).all()
+        # "South Indian" or "Sweet House 6" is a place, not a dish that isn't sold.
+        place = any(all(word in f"{name} {cuisine}".lower() for word in words) for _, name, cuisine in rows)
+        dishes = " | ".join({dish for dish, _, _ in rows}).lower()
+        missing = [] if place else [word for word in words if word not in dishes]
         if missing:
             here = select(Restaurant.cuisine).where(Restaurant.city == user.city, Restaurant.is_open).distinct()
             left = [word for word in words if word not in missing]
@@ -108,6 +111,7 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
                 f"Tell the user if what they want isn't sold. Cuisines here: {', '.join(sorted(session.scalars(here)))}."
             )
     used = filters.model_dump(exclude_defaults=True, exclude={"limit", "avoid_allergens"})
+    used = [*used, *(["jain"] if jain else [])]
     if not used:
         return "No restaurant in this city is open."
     note = f"Nothing matched all of: {', '.join(used)}. Tell the user, or relax one of them."
@@ -134,9 +138,9 @@ def _closed_note(session, city: str, words: list[str]) -> str | None:
 _NOT_A_NAME = frozenset(
     "a an the some any of for in with and or to my me i want please order get find show something anything "
     "nice good great best tasty light food foods dish dishes meal meals item items option options "
-    "breakfast lunch dinner supper brunch snack snacks today tonight now".split()
+    "khana kuch breakfast lunch dinner supper brunch snack snacks today tonight now".split()
 )
-_TURNS_AROUND = re.compile(r"\b(?:no|not|non\w*|never|without|less|low|free|except|but|avoid)\b|n't\b", re.IGNORECASE)
+_TURNS_AROUND = re.compile(r"\b(?:no|not|non\w*|never|without|less|low|free|except|but|avoid|dont|nahi|nahin|na|mat|bina|kam|mild\w*|medium)\b|n[’']t\b", re.IGNORECASE)
 
 
 def _read_query(filters: SearchFilters) -> tuple[SearchFilters, bool, list[str]]:
@@ -149,10 +153,11 @@ def _read_query(filters: SearchFilters) -> tuple[SearchFilters, bool, list[str]]
     if not words or _TURNS_AROUND.search(filters.query):
         return filters, False, []
     changes, notes, jain = {}, [], False
-    if "spicy" in words and filters.min_spice is None and filters.max_spice is None:
-        changes["min_spice"] = SPICY
-        notes.append(f"Read 'spicy' as min_spice {SPICY}.")
-        words.remove("spicy")
+    if "spicy" in words:
+        if filters.min_spice is None and filters.max_spice is None:
+            changes["min_spice"] = SPICY
+            notes.append(f"Read 'spicy' as min_spice {SPICY}.")
+        words = [word for word in words if word != "spicy"]
     if "vegetarian" in words:
         changes["veg_only"] = True
         notes.append("Read 'vegetarian' as veg_only.")
@@ -238,7 +243,7 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
     if closed:
         notes.append(closed)
     if not hits and (unsafe or not closed):
-        notes.append(_nothing_found(session, user, filters, allergens, unsafe))
+        notes.append(_nothing_found(session, user, filters, allergens, unsafe, jain))
     elif hits and not by_dish_name:
         notes.append(f"No dish that fits is named '{filters.query}'. These match by restaurant name or cuisine.")
     return SearchResults(restaurants=hits, notes=notes)

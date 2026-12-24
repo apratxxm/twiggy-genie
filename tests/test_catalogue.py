@@ -266,7 +266,8 @@ def test_food_is_not_a_search_for_street_food(client, login):
     assert {hit["cuisine"] for hit in search(client, query="street food")["restaurants"]} == {"Street Food"}
 
 
-@pytest.mark.parametrize("query", ["not spicy", "less spicy", "non-vegetarian", "nonspicy lunch", "isn't jain"])
+@pytest.mark.parametrize("query", ["not spicy", "less spicy", "non-vegetarian", "nonspicy lunch", "isn't jain",
+                                   "spicy nahi", "kam spicy", "dont want spicy", "don’t want spicy", "mildly spicy", "spicy na"])
 def test_a_query_that_says_not_is_never_read_the_other_way(client, login, query):
     login(diet="nonveg")
     result = search(client, query=query)
@@ -274,10 +275,11 @@ def test_a_query_that_says_not_is_never_read_the_other_way(client, login, query)
     assert not any("Read '" in note or "Jain" in note for note in result["notes"])
 
 
-def test_a_spice_filter_beats_the_word(client, login):
-    login(diet="nonveg")
-    result = search(client, query="spicy biryani", max_spice=2)
-    assert all(dish["spice_level"] <= 2 for dish in shown(result))
+@pytest.mark.parametrize("spice", [{"max_spice": 2}, {"min_spice": 4}])
+def test_a_spice_filter_beats_the_word(client, login, spice):
+    login(city="Chennai", diet="nonveg")
+    result = search(client, query="spicy biryani", limit=50, **spice)
+    assert shown(result) == shown(search(client, query="biryani", limit=50, **spice)) != []
     assert not any("min_spice 3" in note for note in result["notes"])
 
 
@@ -295,4 +297,6 @@ def test_a_dish_the_city_does_not_sell_is_said_so_whatever_the_filters(client, l
     assert "has 'biryani' in its name, at any price" in note and "search for 'paneer'" in note
     assert "South Indian" in note and "relax" not in note
     login(city="Chennai", diet="nonveg", email="b@example.com")
-    assert "max_price" in search(client, query="biryani", max_price=1)["notes"][-1]
+    for query in ("biryani", "South Indian", "Sweet House 6"):  # a dish, a cuisine, a restaurant
+        note = search(client, query=query, max_price=1)["notes"][-1]
+        assert "max_price" in note and "at any price" not in note

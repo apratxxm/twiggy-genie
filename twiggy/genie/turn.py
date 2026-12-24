@@ -31,15 +31,21 @@ SHOWS_CART = ("add_to_cart", "update_cart_item", "view_cart", "preview_order")
 # Fields of a tool result the model has no use for. It never gets a confirmation id.
 NOT_FOR_MODEL = {"summary", "open_hours", "price_band", "distance_km", "confirmation_id", "expires_at"}
 
-# "Let me show you the menu." with no tool call behind it. "Let me know" is not a promise.
+# "Let me check the menu." with no tool call behind it. Only looking things up counts: a reminder
+# must never push the model to add something the user hasn't agreed to.
 PROMISE = re.compile(
-    r"\b(?:let me|let[’']?s|i[’']?ll|i will|going to) (?:\w+ ){0,2}?"
-    r"(?:try|search|look|find|check|show|add|get|see|pull|fetch|pick|choose|prepare|preview|update|change|remove)\b",
+    r"\b(?:let me|let[’']?s|i[’']?ll|i will|going to) (?:\w+ ){0,2}?(?:try|search|look|find|check|show|get|see)\b",
     re.IGNORECASE,
 )
+# "If you want, I'll look again" and "tell me and I'll check" wait for the user.
+WAITS_FOR_USER = re.compile(r"\?|\b(?:if|once|when|after|unless|tell me|let me know|say|set|then|and i[’']?ll)\b", re.IGNORECASE)
 CARRY_ON = (
-    "(App note: you said what you would do, but made no tool call, so nothing happened. Do it now, "
-    "or ask the user one question if you can't.)"
+    "(App note: you said what you would do next, but made no tool call for it, so that step was not done. "
+    "Do it now, or ask the user one question if you can't.)"
+)
+# "Just add it, don't order yet": the cart changes, and no card is shown for it.
+NO_CARD_YET = re.compile(
+    r"\bjust add\b|\bnot yet\b|\b(?:don[’']?t|do not) (?:\w+ )?(?:order|place|checkout|check out)\b", re.IGNORECASE
 )
 
 
@@ -152,7 +158,8 @@ class Turn:
             yes, no = self.answer.yes, not self.answer.yes
         else:
             no = card is not None and understand.only_declines(self.message)
-            yes = card is not None and not no and not self.stated_limit and ask_or_act.is_clear_yes(self.message)
+            can_type = card is not None and not card.get("button_only")
+            yes = can_type and not no and not self.stated_limit and ask_or_act.is_clear_yes(self.message)
 
         if no:
             self.state.pending = None
@@ -269,20 +276,22 @@ class Turn:
         ]
         deadline = anyio.current_time() + self.settings.turn_seconds
         calls_made = 0
-        reminded = to_preview = False
+        reminded = previewed = to_preview = False
         while True:
             reply = await self.ask_model(messages, definitions, deadline)
             if not reply.tool_calls:
-                # Smaller models stop halfway. Each case below can happen once, then the turn ends.
-                if not reminded and "?" not in reply.text and PROMISE.search(reply.text):
-                    reminded, note = True, CARRY_ON
-                elif to_preview:
-                    to_preview = False
-                    arguments = attach_limits("preview_order", {}, self.state.avoid_allergens, self.state.veg_only)
-                    result = await self.tool(tools, "preview_order", arguments)
+                # Smaller models stop halfway. Each case below happens at most once a turn.
+                if to_preview and not previewed:
+                    previewed = True
+                    result = await self.preview_by_code(tools)
                     if result.ok:
                         return
+                    if anyio.current_time() >= deadline:
+                        self.say(f"\n{result.message}" if self.text else result.message)
+                        return
                     note = f"(App note: preview_order was refused. Tell the user why. {_for_model(result)})"
+                elif not reminded and PROMISE.search(reply.text) and not WAITS_FOR_USER.search(reply.text):
+                    reminded, note = True, CARRY_ON
                 else:
                     return
                 if reply.text:
@@ -302,9 +311,21 @@ class Turn:
                 if call.name == "preview_order":
                     to_preview = False  # refused, and the model has been told why
                 elif call.name in ("add_to_cart", "update_cart_item") and result.ok:
-                    to_preview = bool(result.data["items"])
+                    removed = call.name == "update_cart_item" and not arguments.get("quantity")
+                    if not removed and not NO_CARD_YET.search(self.message):
+                        to_preview = True
                 results.append({"role": "tool", "tool_call_id": call.id, "content": _for_model(result)})
             messages += [assistant_message(reply, sent), *results]
+
+    async def preview_by_code(self, tools) -> Result:
+        """The card for a cart the model filled. If the model also asked something, a typed "yes"
+        may be the answer to that, so only the card's own button can order."""
+        arguments = attach_limits("preview_order", {}, self.state.avoid_allergens, self.state.veg_only)
+        result = await self.tool(tools, "preview_order", arguments)
+        if result.ok and "?" in self.text:
+            self.state.pending["button_only"] = True
+            await self.save()
+        return result
 
     async def ask_model(self, messages: list[dict], definitions: list[dict], deadline: float):
         """One answer from the model, cut off at the turn's deadline or when the user leaves."""
