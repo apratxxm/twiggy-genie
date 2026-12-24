@@ -181,6 +181,18 @@ def test_errors_have_stable_codes(eval_token, mcp_calls):
     assert bad_limit.is_error and "INVALID_ARGUMENT" in text_of(bad_limit)
 
 
+def test_a_bad_argument_is_explained_in_one_line(eval_token, mcp_calls):
+    name_as_id, no_number = mcp_calls(
+        eval_token(),
+        [("get_menu", {"restaurant_id": "Dosa Corner"}), ("update_cart_item", {"dish_id": "D0001", "quantity": "two"})],
+    )
+    for result in (name_as_id, no_number):
+        assert result.is_error and text_of(result).startswith("INVALID_ARGUMENT: ")
+        assert "pydantic" not in text_of(result) and "\n" not in text_of(result)
+    assert "not names" in text_of(name_as_id)
+    assert "quantity" in text_of(no_number) and "not names" not in text_of(no_number)
+
+
 def test_injected_and_closed_restaurants(eval_token, mcp_calls):
     tokens = {}
     for restaurant_id in INJECTED + CLOSED:

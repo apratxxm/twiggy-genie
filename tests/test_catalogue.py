@@ -151,8 +151,9 @@ def test_unknown_restaurant(client, login):
 def test_closed_restaurants(client, login, restaurant_id):
     row = RESTAURANTS[restaurant_id]
     login(city=row["city"])
-    hits = search(client, query=row["name"], limit=50)["restaurants"]
-    assert restaurant_id not in [h["restaurant_id"] for h in hits]
+    found = search(client, query=row["name"], limit=50)
+    assert restaurant_id not in [h["restaurant_id"] for h in found["restaurants"]]
+    assert any("Closed now" in note and row["name"] in note for note in found["notes"])
     menu = client.get(f"/api/menu/{restaurant_id}").json()
     assert menu["is_open"] is False
     assert any("closed" in note for note in menu["notes"])
@@ -221,6 +222,18 @@ def test_bad_search_numbers_and_ids(client, login):
 def test_an_empty_search_says_when_the_allergy_is_why(client, login):
     login(city="Chennai", allergens=["shellfish"])
     (note,) = search(client, query="prawn curry")["notes"]
-    assert "avoiding: shellfish" in note and "won't help" in note
+    assert "avoiding: shellfish" in note and "won't help" in note and "can't be waived" in note
     (note,) = search(client, query="prawn pizza")["notes"]  # not sold at all
     assert "avoiding" not in note
+
+
+def test_the_closed_note_is_only_for_a_restaurant_the_user_named(client, login):
+    row = RESTAURANTS[CLOSED[0]]
+    login(city=row["city"], diet="nonveg")
+    for query in (None, row["name"].split()[0], "dosa"):
+        params = {"query": query} if query else {}
+        assert not any("Closed now" in note for note in search(client, **params)["notes"])
+    other_city = next(r["city"] for r in RESTAURANTS.values() if r["city"] != row["city"])
+    login(city=other_city, email="b@example.com")
+    notes = search(client, query=row["name"])["notes"]
+    assert not any("Closed now" in note and row["name"] in note for note in notes)

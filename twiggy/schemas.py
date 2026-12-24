@@ -156,7 +156,7 @@ class CartLine(BaseModel):
 class CartOut(BaseModel):
     items: list[CartLine]
     total: int
-    avoiding: list[str]  # allergens from the profile and from this chat
+    avoiding: list[str] = Field(description="Allergens avoided, from the profile and from this chat.")
     warnings: list[str]
     eta_minutes: int | None
 
@@ -165,14 +165,21 @@ class Preview(CartOut):
     address: str
     confirmation_id: str
     expires_at: datetime
-    needs_second_confirmation_reasons: list[str]
+    needs_second_confirmation_reasons: list[str] = Field(
+        description="Empty, or why the user must say yes twice: ABOVE_2000 (total above 2000 rupees), "
+        "ABOVE_BUDGET (above the profile's budget), UNVERIFIED_ALLERGEN (an allergy Twiggy can't check, "
+        "and nobody checks, the restaurant included, so the food may contain it)."
+    )
 
 
 class PlaceResult(BaseModel):
     status: Literal["placed", "needs_second_confirmation"]
     order_id: str | None = None
     confirmation_id: str | None = None  # the new one, when a second yes is needed
-    reasons: list[str]
+    reasons: list[str] = Field(
+        description="With needs_second_confirmation: ABOVE_2000, ABOVE_BUDGET or UNVERIFIED_ALLERGEN. "
+        "Nothing is ordered until the user has heard them and said yes."
+    )
     total: int
 
 
