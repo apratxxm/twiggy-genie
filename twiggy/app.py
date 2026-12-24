@@ -44,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = sessions
     app.state.mcp = mcp
     app.state.llm_transport = None  # tests put a fake model here
+    app.state.weather_transport = None  # and a fake weather service here
 
     @app.exception_handler(ServiceError)
     def service_error(request: Request, error: ServiceError):

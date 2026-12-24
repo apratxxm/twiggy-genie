@@ -9,6 +9,7 @@ import type {
   OrderEvent,
   OrderSummary,
   Profile,
+  Weather,
 } from './types'
 
 export class ApiError extends Error {
@@ -68,6 +69,7 @@ export const api = {
   saveProfile: (changes: Partial<Profile>) => request<Profile>('PATCH', '/api/profile', changes),
   newMcpToken: () => request<{ token: string; expires_at: string }>('POST', '/api/mcp-token'),
   revokeMcpToken: () => request<void>('DELETE', '/api/mcp-token'),
+  weather: () => request<{ state: Weather }>('GET', '/api/weather'),
   cart: () => request<Cart>('GET', '/api/cart'),
   setQuantity: (dishId: string, quantity: number) => request<Cart>('PUT', `/api/cart/items/${id(dishId)}`, { quantity }),
   forgetAllergens: () => request<Cart>('DELETE', '/api/cart/allergens'),

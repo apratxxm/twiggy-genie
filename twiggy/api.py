@@ -24,8 +24,10 @@ from twiggy.schemas import (
     SearchFilters,
     SearchResults,
     TokenOut,
+    WeatherOut,
 )
 from twiggy.services import accounts, carts, catalogue, group, orders
+from twiggy.weather import weather_in
 
 COOKIE = "session"
 
@@ -102,6 +104,14 @@ def get_profile(user_id: UserId, request: Request) -> Profile:
 def update_profile(body: ProfileUpdate, user_id: UserId, request: Request) -> Profile:
     with request.app.state.sessions.begin() as db:
         return accounts.update_profile(db, user_id, body)
+
+
+@router.get("/weather")
+def weather(user_id: UserId, request: Request) -> WeatherOut:
+    with request.app.state.sessions.begin() as db:
+        city = accounts.get_profile(db, user_id).city
+    # Outside the transaction: a slow weather service must not hold a database connection.
+    return WeatherOut(state=weather_in(city, request.app.state.weather_transport))
 
 
 @router.post("/mcp-token", status_code=201)

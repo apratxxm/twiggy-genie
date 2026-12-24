@@ -94,6 +94,33 @@ Logs: Vercel project page, then **Logs**.
 Python packages come from `pyproject.toml`, at the exact versions in `uv.lock`. Keep its list the same as `requirements.txt`; a test checks this. After changing it, run `uv lock`.
 The app uses Python 3.12 ([versions](https://vercel.com/docs/functions/runtimes/python/python-version)).
 
+## Google Cloud Run instead
+
+**Not tried on a real deploy, and the image has not been built yet.**
+
+The `Dockerfile` builds the web app and runs the server on `$PORT`. This route needs a Google Cloud billing account, which asks for a card. The card-free [Starter Tier](https://docs.cloud.google.com/docs/starter-tier) only takes [prebuilt uploads](https://antigravity.google/docs/apps/), not containers.
+
+Do steps 1 and 2 above (Neon and the seed), then, with the [gcloud CLI](https://docs.cloud.google.com/sdk/docs/install):
+
+```bash
+gcloud run deploy twiggy --source . --region asia-southeast1 --allow-unauthenticated --max-instances 1
+```
+
+Then, in the Cloud Run console, edit the service and set these variables:
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL`, `LLM_1_*`, `LLM_2_*` | as in step 3 |
+| `PUBLIC_URL` | the service's address, such as `https://twiggy-123456789.asia-southeast1.run.app` |
+| `ALLOWED_HOSTS` | the host of its other `run.app` address, if the console shows one ([two address forms](https://docs.cloud.google.com/run/docs/triggering/https-request)). No `https://`. |
+| `TRUST_PROXY` | **leave it unset** |
+
+Without `PUBLIC_URL`, outside MCP clients get 421 from `/mcp`.
+
+`TRUST_PROXY` makes the app read the first address in `X-Forwarded-For`. Google's [load balancer](https://docs.cloud.google.com/load-balancing/docs/https#x-forwarded-for_header) keeps whatever the caller put there and adds to the end, and the Cloud Run pages don't say what Cloud Run does. So a caller could probably fake an address and skip the rate limits. Unset, the app should see only the address of Google's front end, so visitors would share the per-address limits: 60 sign-ups and 100 failed logins in 15 minutes, and 60 test tokens a minute.
+
+Cloud Run [streams responses](https://docs.cloud.google.com/run/docs/triggering/https-request) and allows 300 seconds per request [by default](https://docs.cloud.google.com/run/docs/configuring/request-timeout).
+
 ## Not checked yet
 
 - That `npm` is available while Vercel builds a Python project. The [build image](https://vercel.com/docs/builds/build-image) has Node, but the page does not say this. Check the first build with `web/` in it.

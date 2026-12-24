@@ -406,6 +406,7 @@ async function api(req, res, path) {
     return res.writeHead(204).end()
   }
 
+  if (route === 'GET /api/weather') return send(res, 200, { state: process.env.MOCK_WEATHER || null })
   if (route === 'GET /api/cart') return send(res, 200, cartOf(u))
   if (route === 'DELETE /api/cart/allergens') {
     u.chatAllergens = []

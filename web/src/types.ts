@@ -126,3 +126,5 @@ export interface GuestMenu {
   dishes: { dish_id: string; name: string; price: number; veg_type: string; allergens: string[] }[]
   picks: { guest_name: string; dish_name: string; quantity: number }[]
 }
+
+export type Weather = 'rain' | 'hot' | 'cold' | null

@@ -87,15 +87,15 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Yes and "ask or act" decisions | In progress: `ask_or_act.py` |
 | Eval script | Built, not run on a real model yet |
 | Streaming answers and visible tool calls | Built |
-| Suggestions from past orders and the time of day | Built |
+| Suggestions from past orders, the time of day and the weather | Built |
 | Live order tracking (SSE) | Built |
 | Voice in and out, Hinglish | Built, not tested on a real microphone |
 | Group orders | Share a link from the bill; friends add dishes without an account |
-| Weather | Not built |
 
 ## Good to know
 
 - Twiggy is a demo. No real restaurant, payment or delivery is involved, and order status moves on a timer (4.5 minutes to delivered).
+- The weather comes from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://open-meteo.com/en/licence)). It is sent the city centre only, never your address.
 - Voice input uses the browser's own speech service. Chrome sends the audio to Google.
 - Chat messages go to the model provider set in the environment. Free plans may use them for training, so don't type anything private.
 - An allergy Twiggy can't check, such as mustard, needs a second yes. The dataset marks seven kinds, and fish is found by dish name.
