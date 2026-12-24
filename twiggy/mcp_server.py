@@ -158,8 +158,8 @@ def build_mcp(sessions, settings: Settings) -> StrictMCPServer:
         max_price is per dish in rupees, spice runs 0 to 5, limit counts restaurants (1 to 50).
         Allergies in avoid_allergens are remembered for the menu, cart and order too.
         The profile's diet and allergies always apply and no tool changes them: never offer to.
-        Closed restaurants are never listed, so if the user names one that is missing, say it may
-        be closed or not in their city, and don't order elsewhere unless they agree.
+        Closed restaurants are only named in notes. If the user names one that is closed or not
+        in the results, say so, and don't order elsewhere unless they agree.
         """
         carts.remember_allergens(sessions, current_user_id(), avoid_allergens)  # even if the rest is invalid
         try:

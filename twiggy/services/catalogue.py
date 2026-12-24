@@ -78,7 +78,8 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
         avoiding = ", ".join(sorted(allergens.known | allergens.unverified)) or "nothing"
         return (
             f"{unsafe} dishes matched, but none fit this user (diet: {user.diet}, avoiding: {avoiding}). "
-            "Tell them, and offer something else. Rewording the search won't help."
+            "Tell them, and offer something else. Rewording the search won't help, and the profile's "
+            "diet and allergies can't be waived for one order."
         )
     cuisines = sorted(session.scalars(select(Restaurant.cuisine).distinct()))
     if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
@@ -90,6 +91,20 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
     if filters.query:
         note += " query matches names only, so try one word like 'dosa', and use min_spice or max_price for the rest."
     return note
+
+
+def _closed_note(session, city: str, words: list[str]) -> str | None:
+    """Closed restaurants aren't in the results, so say so when the user named one. One word is
+    not enough unless it is the whole name: "biryani" is a dish, not a restaurant."""
+    names = session.scalars(select(Restaurant.name).where(Restaurant.city == city, ~Restaurant.is_open))
+    closed = [
+        name
+        for name in sorted(set(names))
+        if words and all(word in name.lower() for word in words) and (len(words) > 1 or len(name.split()) == 1)
+    ]
+    if not closed:
+        return None
+    return f"Closed now, so can't take orders: {', '.join(closed)}. Tell the user before suggesting another place."
 
 
 def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
@@ -156,9 +171,12 @@ def search(session, user_id: int, filters: SearchFilters) -> SearchResults:
         for restaurant, km, dishes in ranked
     ]
     notes = unverified_note(allergens)
-    if not hits:
+    closed = _closed_note(session, user.city, words)
+    if closed:
+        notes.append(closed)
+    if not hits and (unsafe or not closed):
         notes.append(_nothing_found(session, user, filters, allergens, unsafe))
-    elif not by_dish_name:
+    elif hits and not by_dish_name:
         notes.append(f"No dish that fits is named '{filters.query}'. These match by restaurant name or cuisine.")
     return SearchResults(restaurants=hits, notes=notes)
 
