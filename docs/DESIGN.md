@@ -52,6 +52,8 @@ Eight required names, plus `update_cart_item` (quantity 0 removes) for multi-tur
 | place_order | confirmation_id |
 | track_order, cancel_order | order_id |
 
+`query` matches names, but assistants also write "spicy lunch" there. So search reads "spicy", "vegetarian" and "jain" as filters and drops words such as "lunch", and says so in `notes`. A query with a word like "not" is left as it is. When a word is in no dish name in the city, the note says which one.
+
 - Search returns restaurants with their matching dishes, already filtered by the user's profile.
 - `get_menu` returns every dish with `allowed` and `blocked_reason`, so an assistant can explain a refusal.
 - **Unknown arguments are refused** with a message naming the valid ones. The SDK drops them silently by default, which would turn `qty: 3` into 1 or lose an allergen filter. Accepted aliases: `qty` for quantity, `item_id` for dish_id.

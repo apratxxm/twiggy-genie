@@ -9,6 +9,7 @@ its outcome saved: nothing cancels the task itself, only the model call inside i
 import asyncio
 import json
 import logging
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -29,6 +30,17 @@ log = logging.getLogger("twiggy.genie")
 SHOWS_CART = ("add_to_cart", "update_cart_item", "view_cart", "preview_order")
 # Fields of a tool result the model has no use for. It never gets a confirmation id.
 NOT_FOR_MODEL = {"summary", "open_hours", "price_band", "distance_km", "confirmation_id", "expires_at"}
+
+# "Let me show you the menu." with no tool call behind it. "Let me know" is not a promise.
+PROMISE = re.compile(
+    r"\b(?:let me|let[’']?s|i[’']?ll|i will|going to) (?:\w+ ){0,2}?"
+    r"(?:try|search|look|find|check|show|add|get|see|pull|fetch|pick|choose|prepare|preview|update|change|remove)\b",
+    re.IGNORECASE,
+)
+CARRY_ON = (
+    "(App note: you said what you would do, but made no tool call, so nothing happened. Do it now, "
+    "or ask the user one question if you can't.)"
+)
 
 
 class Left(Exception):
@@ -257,10 +269,26 @@ class Turn:
         ]
         deadline = anyio.current_time() + self.settings.turn_seconds
         calls_made = 0
+        reminded = to_preview = False
         while True:
             reply = await self.ask_model(messages, definitions, deadline)
             if not reply.tool_calls:
-                return
+                # Smaller models stop halfway. Each case below can happen once, then the turn ends.
+                if not reminded and "?" not in reply.text and PROMISE.search(reply.text):
+                    reminded, note = True, CARRY_ON
+                elif to_preview:
+                    to_preview = False
+                    arguments = attach_limits("preview_order", {}, self.state.avoid_allergens, self.state.veg_only)
+                    result = await self.tool(tools, "preview_order", arguments)
+                    if result.ok:
+                        return
+                    note = f"(App note: preview_order was refused. Tell the user why. {_for_model(result)})"
+                else:
+                    return
+                if reply.text:
+                    messages.append({"role": "assistant", "content": reply.text})
+                messages.append({"role": "user", "content": note})
+                continue
             sent, results = [], []
             for call in reply.tool_calls:
                 if calls_made >= self.settings.turn_tool_calls or anyio.current_time() >= deadline:
@@ -271,6 +299,10 @@ class Turn:
                 result = await self.model_call(tools, call, arguments, offered)
                 if call.name == "preview_order" and result.ok:
                     return  # the card ends the loop; the rest of the batch isn't run
+                if call.name == "preview_order":
+                    to_preview = False  # refused, and the model has been told why
+                elif call.name in ("add_to_cart", "update_cart_item") and result.ok:
+                    to_preview = bool(result.data["items"])
                 results.append({"role": "tool", "tool_call_id": call.id, "content": _for_model(result)})
             messages += [assistant_message(reply, sent), *results]
 

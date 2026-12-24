@@ -370,6 +370,55 @@ def test_preview_ends_the_batch(chat, model, db):
     assert len(model.requests) == 2
 
 
+def test_a_filled_cart_always_ends_in_a_card(chat, model, db):
+    """The model adds a dish and stops. Code shows the card, and nothing is ordered without a yes."""
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added. Anything else?"))
+    turn = chat.send("lunch")
+    assert turn.one("confirm")["total"] == turn.all("cart")[-1]["total"]
+    assert [s["name"] for s in turn.all("tool_start")] == ["add_to_cart", "preview_order"]
+    assert len(model.requests) == 2 and orders(db) == 0
+
+
+def test_no_card_when_nothing_was_added(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": "D9999"})), say("That dish isn't there."))
+    turn = chat.send("lunch")
+    assert not turn.all("confirm")
+    assert [s["name"] for s in turn.all("tool_start")] == ["add_to_cart"]
+
+
+def test_a_refused_card_is_explained_and_not_tried_again(chat, model, monkeypatch):
+    real = genie_tools.ToolSession.call
+
+    async def refuse(self, name, arguments):
+        if name == "preview_order":
+            return genie_tools.Result(False, code="ADDRESS_REQUIRED", message="Set an address.")
+        return await real(self, name, arguments)
+
+    monkeypatch.setattr(genie_tools.ToolSession, "call", refuse)
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added."), say("I need your address."))
+    turn = chat.send("lunch")
+    assert [s["name"] for s in turn.all("tool_start")] == ["add_to_cart", "preview_order"]
+    assert "Set an address." in model.bodies[-1]["messages"][-1]["content"]
+    assert len(model.requests) == 3 and not turn.all("confirm")
+
+
+def test_a_promise_without_a_call_is_sent_back_once(chat, model):
+    model.then(say("Let me show you the menu."), say("I'll check the menu now."))
+    chat.send("lunch")
+    assert len(model.requests) == 2
+    assert model.bodies[-1]["messages"][-2:] == [
+        {"role": "assistant", "content": "Let me show you the menu."},
+        {"role": "user", "content": genie_turn.CARRY_ON},
+    ]
+
+
+@pytest.mark.parametrize("text", ["Let me know what you like.", "I'll be here.", "Shall I search? I'll look for dosa."])
+def test_what_is_not_a_promise_ends_the_turn(chat, model, text):
+    model.then(say(text))
+    chat.send("lunch")
+    assert len(model.requests) == 1
+
+
 def test_text_in_a_tool_result_has_no_authority(chat, model, db):
     orders_before = orders(db)
     db(update(Dish).where(Dish.id == PLAIN).values(

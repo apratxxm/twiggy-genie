@@ -202,7 +202,7 @@ def test_plural_query(client, login):
 
 @pytest.mark.parametrize("params, words", [
     ({"cuisine": "Indian"}, ["South Indian", "Biryani"]),
-    ({"query": "spicy dosa"}, ["query", "min_spice"]),
+    ({"query": "crunchy dosa"}, ["query", "min_spice"]),
     ({"max_price": 1, "min_rating": 4}, ["max_price", "min_rating"]),
 ])  # fmt: skip
 def test_an_empty_search_says_what_to_change(client, login, params, words):
@@ -237,3 +237,62 @@ def test_the_closed_note_is_only_for_a_restaurant_the_user_named(client, login):
     login(city=other_city, email="b@example.com")
     notes = search(client, query=row["name"])["notes"]
     assert not any("Closed now" in note and row["name"] in note for note in notes)
+
+
+def shown(result):
+    return [DISHES[dish["dish_id"]] for hit in result["restaurants"] for dish in hit["dishes"]]
+
+
+@pytest.mark.parametrize(
+    "query, holds, note",
+    [
+        ("spicy", lambda d: d["spice_level"] >= 3, "min_spice 3"),
+        ("Spicy biryani", lambda d: d["spice_level"] >= 3 and "biryani" in d["name"].lower(), "min_spice 3"),
+        ("vegetarian dinner", lambda d: d["veg_type"] == "veg", "veg_only"),
+        ("light jain lunch", lambda d: d["veg_type"] == "veg" and d["jain_friendly"], "Jain"),
+        ("a biryani for dinner, please", lambda d: "biryani" in d["name"].lower(), "'dinner'"),
+    ],
+)
+def test_plain_words_in_the_query_become_filters_or_are_dropped(client, login, query, holds, note):
+    login(city="Chennai", diet="nonveg")
+    result = search(client, query=query)
+    assert shown(result) and all(holds(dish) for dish in shown(result))
+    assert any(note in n for n in result["notes"])
+
+
+def test_food_is_not_a_search_for_street_food(client, login):
+    login()
+    assert {hit["cuisine"] for hit in search(client, query="food")["restaurants"]} != {"Street Food"}
+    assert {hit["cuisine"] for hit in search(client, query="street food")["restaurants"]} == {"Street Food"}
+
+
+@pytest.mark.parametrize("query", ["not spicy", "less spicy", "non-vegetarian", "nonspicy lunch", "isn't jain"])
+def test_a_query_that_says_not_is_never_read_the_other_way(client, login, query):
+    login(diet="nonveg")
+    result = search(client, query=query)
+    assert result["restaurants"] == []
+    assert not any("Read '" in note or "Jain" in note for note in result["notes"])
+
+
+def test_a_spice_filter_beats_the_word(client, login):
+    login(diet="nonveg")
+    result = search(client, query="spicy biryani", max_spice=2)
+    assert all(dish["spice_level"] <= 2 for dish in shown(result))
+    assert not any("min_spice 3" in note for note in result["notes"])
+
+
+def test_no_plain_word_hides_a_name():
+    """A dropped word may be part of a cuisine ("Street Food"), but never of a dish or restaurant."""
+    from twiggy.services.catalogue import _NOT_A_NAME
+
+    names = {w for row in [*DISHES.values(), *RESTAURANTS.values()] for w in row["name"].lower().split()}
+    assert not names & _NOT_A_NAME
+
+
+def test_a_dish_the_city_does_not_sell_is_said_so_whatever_the_filters(client, login):
+    login(city="Bengaluru", diet="nonveg")
+    (note,) = search(client, query="paneer biryanis", max_price=400)["notes"]
+    assert "has 'biryani' in its name, at any price" in note and "search for 'paneer'" in note
+    assert "South Indian" in note and "relax" not in note
+    login(city="Chennai", diet="nonveg", email="b@example.com")
+    assert "max_price" in search(client, query="biryani", max_price=1)["notes"][-1]
