@@ -81,7 +81,7 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 |---|---|
 | Sign-up, login, profile with diet, allergens, budget and address | Built |
 | Restaurants, menus, filters, cart, order lifecycle | Built |
-| MCP server with a token per user | Built, tested with the MCP SDK's client |
+| MCP server with a token per user | Built, tested with the MCP SDK's client, MCP Inspector and Claude Code |
 | Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model |
 | Diet and allergen blocks, second yes above ₹2,000, planted text ignored | In progress: `rules.py`, `confirm.py` |
 | Yes and "ask or act" decisions | In progress: `ask_or_act.py` |
@@ -90,7 +90,7 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Suggestions from past orders, the time of day and the weather | Built |
 | Live order tracking (SSE) | Built |
 | Voice in and out, Hinglish | Built, not tested on a real microphone |
-| Group orders | Share a link from the bill; friends add dishes without an account |
+| Group orders | Built: share a link from the bill, friends add dishes without an account |
 
 ## Good to know
 
