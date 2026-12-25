@@ -1,7 +1,7 @@
 # Put Twiggy online
 
 Two free accounts: Neon (the database) and Vercel (the app). About 15 minutes.
-These steps have not been tried on a real deploy yet.
+The live site was deployed this way on 25 December 2026, with the Neon and Vercel command-line tools instead of their web pages.
 
 ## Before you start
 
@@ -79,7 +79,7 @@ The MCP address to give a client is `https://your-app.vercel.app/mcp`.
 | `preview` fails | `twiggy/confirm.py` is still empty. |
 | `/mcp` answers 421 | The host name is not allowed. Check step 3.5. With your own domain, check `ALLOWED_HOSTS`. |
 | The chat says the model is unavailable | A key, model name or address in `LLM_1_*` is wrong, or the free quota is used up. |
-| The build fails at `npm` | Read the build log. See "Not checked yet". |
+| The build fails at `npm` | Read the build log. |
 
 Logs: Vercel project page, then **Logs**.
 
@@ -96,7 +96,7 @@ The app uses Python 3.12 ([versions](https://vercel.com/docs/functions/runtimes/
 
 ## Google Cloud Run instead
 
-**Not tried on a real deploy, and the image has not been built yet.**
+**Not tried on a real deploy.** CI builds the image and starts it.
 
 The `Dockerfile` builds the web app and runs the server on `$PORT`. This route needs a Google Cloud billing account, which asks for a card. The card-free [Starter Tier](https://docs.cloud.google.com/docs/starter-tier) only takes [prebuilt uploads](https://antigravity.google/docs/apps/), not containers.
 
@@ -123,5 +123,4 @@ Cloud Run [streams responses](https://docs.cloud.google.com/run/docs/triggering/
 
 ## Not checked yet
 
-- That Vercel's first build makes the web app. Its docs say a FastAPI project's `buildCommand` is run and that the [build image](https://vercel.com/docs/builds/build-image) has Node, but they don't mention `npm`, or whether files made during the build are packed with the function. `includeFiles` in `vercel.json` asks for them. If `/` shows no page after the first deploy, look here.
 - That Vercel signup asks for no card on the Hobby plan.

@@ -9,8 +9,8 @@ Whatever the assistant says, code decides what can be ordered: no dish that brea
 <img src="docs/images/genie-ordered.png" width="390" alt="The same chat after pressing Yes: the order is placed, with a link to track it.">
 </p>
 
-- **App:** _added at deploy_
-- **MCP server:** _added at deploy_, path `/mcp`
+- **App:** https://twiggy-genie-lemon-five.vercel.app
+- **MCP server:** `https://twiggy-genie-lemon-five.vercel.app/mcp`, with a [token](#try-it)
 - **How it is built:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Try it
@@ -24,7 +24,7 @@ Whatever the assistant says, code decides what can be ordered: no dish that brea
 **With a test token.** This makes a new user and returns a token for `/mcp`:
 
 ```bash
-curl -X POST https://<app>/api/eval/token \
+curl -X POST https://twiggy-genie-lemon-five.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
@@ -34,7 +34,7 @@ curl -X POST https://<app>/api/eval/token \
 **From your own assistant.** Press "Create token" on the Profile page and it shows the command to copy. For Claude Code:
 
 ```bash
-claude mcp add --transport http twiggy https://<app>/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http twiggy https://twiggy-genie-lemon-five.vercel.app/mcp --header "Authorization: Bearer <token>"
 ```
 
 Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
