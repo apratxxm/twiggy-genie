@@ -45,7 +45,11 @@ class GenieSettings:
                 extra = None
             if not isinstance(extra, dict):
                 raise ValueError(f"LLM_{number}_EXTRA_BODY must be a JSON object.")
-            providers.append(Provider(base_url.rstrip("/"), model, os.getenv(f"LLM_{number}_API_KEY", ""), extra))
+            base_url = base_url.rstrip("/")
+            api_key = os.getenv(f"LLM_{number}_API_KEY", "")
+            if not api_key and providers and providers[0].base_url == base_url:
+                api_key = providers[0].api_key  # a second model at the same service, on the same key
+            providers.append(Provider(base_url, model, api_key, extra))
         values = {}
         for setting in fields(cls):
             raw = os.getenv(f"GENIE_{setting.name.upper()}")

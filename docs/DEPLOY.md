@@ -6,7 +6,7 @@ The live site was deployed this way on 25 December 2026, with the Neon and Verce
 ## Before you start
 
 - Write `twiggy/rules.py`, `twiggy/confirm.py` and `twiggy/ask_or_act.py`. Until then, test tokens fail, nothing can be ordered and the chat can't answer.
-- Get a free model key for the chat: [Gemini](https://aistudio.google.com/apikey), and [Groq](https://console.groq.com/keys) as the backup.
+- Get a free model key for the chat: [Gemini](https://aistudio.google.com/apikey). The backup can be a second Gemini model on the same key, or [Groq](https://console.groq.com/keys).
 - Push the repo to your GitHub.
 
 ## 1. Neon
@@ -46,9 +46,9 @@ Run it before deploying a version that adds tables, such as the two for group or
    | `LLM_1_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` |
    | `LLM_1_API_KEY` | the Gemini key |
    | `LLM_1_MODEL` | the Gemini model's name |
-   | `LLM_2_BASE_URL` | `https://api.groq.com/openai/v1` |
-   | `LLM_2_API_KEY` | the Groq key |
-   | `LLM_2_MODEL` | the Groq model's name |
+   | `LLM_2_BASE_URL` | the same as `LLM_1_BASE_URL`, or `https://api.groq.com/openai/v1` |
+   | `LLM_2_API_KEY` | leave it out for the same service, or the Groq key |
+   | `LLM_2_MODEL` | the backup model's name |
 
 4. Press **Deploy**.
 5. Open **Settings**, then **Environment Variables**. Check that **Enable access to System Environment Variables** is on ([system variables](https://vercel.com/docs/environment-variables/system-environment-variables)). If you had to turn it on, redeploy.

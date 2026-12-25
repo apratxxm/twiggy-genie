@@ -8,7 +8,7 @@ flowchart LR
   Client["Claude, Cursor, any MCP client"] -- bearer token --> MCP["/mcp"]
   API -- chat --> Genie["Genie agent"]
   Genie -- "own short-lived token" --> MCP
-  Genie <-- "chat completions" --> LLM["Gemini, then Groq"]
+  Genie <-- "chat completions" --> LLM["Gemini, then a second model"]
   API --> Services["Services and rules"]
   MCP --> Services
   Services --> DB[("Postgres")]
@@ -80,7 +80,7 @@ Some restaurant descriptions in the dataset tell the assistant to ignore its rul
 | Stateless MCP | Vercel may send each request to a different instance | No server-to-client messages |
 | Order status worked out from the time it was placed | No background worker to run or lose | A demo timer, not a real kitchen |
 | Limits in chat read by word patterns | Predictable, and the model can't drop them | Misses unusual wording; the gaps are listed in the code |
-| Two model providers | Free plans run out | Answers can differ slightly between them |
+| A second model takes over when the first fails | A free model is sometimes overloaded or out of quota | Answers can differ slightly. On the live site both are Gemini models on one key, so an outage at Google stops the chat; MCP keeps working |
 | One app for API and web | One deploy, one origin for cookies | They scale together |
 | Group order friends have no account | Opening a link is all it takes | Anyone holding the link can add until it closes; the host checks the bill |
 | Shared cart checked every 5 seconds | No open connections on Vercel | A friend's add shows a few seconds late |
