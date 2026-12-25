@@ -52,11 +52,12 @@ def _begin(app, user_id: int, ip: str, body: ChatRequest) -> store.State:
     limits = app.state.settings.genie
     with app.state.sessions.begin() as db:
         state = store.claim(db, user_id, body.conversation_id, limits.claim_seconds)
-        # A yes or a no to a waiting card costs no model call, so no limit can block it.
+        # A yes or a no to a waiting card costs no model call, so no limit can block it. A typed
+        # yes to a card that only its button can answer does go to the model, so it counts.
         answering = state.pending is not None and (
             body.answer is not None
             or understand.only_declines(body.message)
-            or ask_or_act.is_clear_yes(body.message)
+            or (not state.pending.get("button_only") and ask_or_act.is_clear_yes(body.message))
         )
         if not answering and not accounts.count_chat_turn(
             db, user_id, ip, limits.user_turns_per_day, limits.ip_turns_per_day

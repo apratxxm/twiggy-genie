@@ -297,6 +297,6 @@ def test_a_dish_the_city_does_not_sell_is_said_so_whatever_the_filters(client, l
     assert "has 'biryani' in its name, at any price" in note and "search for 'paneer'" in note
     assert "South Indian" in note and "relax" not in note
     login(city="Chennai", diet="nonveg", email="b@example.com")
-    for query in ("biryani", "South Indian", "Sweet House 6"):  # a dish, a cuisine, a restaurant
+    for query in ("biryani", "South Indian", "Sweet House 6", "South Indian dosa"):
         note = search(client, query=query, max_price=1)["notes"][-1]
         assert "max_price" in note and "at any price" not in note

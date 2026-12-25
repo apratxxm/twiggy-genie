@@ -96,10 +96,10 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
         words = _words(filters.query)
         named = select(Dish.name, Restaurant.name, Restaurant.cuisine).join(Restaurant)
         rows = session.execute(named.where(Restaurant.city == user.city, Restaurant.is_open).distinct()).all()
-        # "South Indian" or "Sweet House 6" is a place, not a dish that isn't sold.
-        place = any(all(word in f"{name} {cuisine}".lower() for word in words) for _, name, cuisine in rows)
+        # "South Indian", "Sweet House 6" and "Sweet House 6 salad" are sold, whatever the filters say.
+        sold = any(all(word in " ".join(row).lower() for word in words) for row in rows)
         dishes = " | ".join({dish for dish, _, _ in rows}).lower()
-        missing = [] if place else [word for word in words if word not in dishes]
+        missing = [] if sold else [word for word in words if word not in dishes]
         if missing:
             here = select(Restaurant.cuisine).where(Restaurant.city == user.city, Restaurant.is_open).distinct()
             left = [word for word in words if word not in missing]

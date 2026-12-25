@@ -394,6 +394,17 @@ def test_the_button_still_orders_after_a_question(chat, model, db):
     assert orders(db) == 1
 
 
+def test_a_typed_yes_does_not_order_when_the_model_made_the_card_either(chat, model, db):
+    model.then(say("Added. Want a raita too?", ("add_to_cart", {"dish_id": PLAIN}), ("preview_order", {})))
+    card = chat.send("lunch").one("confirm")
+    model.then(say("Which raita?"))
+    assert not chat.send("yes").all("order") and orders(db) == 0
+    model.then(say("Here it is.", ("preview_order", {})))
+    assert chat.send("show me the order again").one("confirm")["confirmation_id"] != card["confirmation_id"]
+    chat.send("yes")
+    assert orders(db) == 1
+
+
 def test_a_promise_after_adding_shows_the_card_and_adds_nothing_more(chat, model):
     model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added. Let me show you the preview."))
     turn = chat.send("lunch")
@@ -404,6 +415,36 @@ def test_a_promise_after_adding_shows_the_card_and_adds_nothing_more(chat, model
 def test_no_card_when_the_user_said_not_to_order_yet(chat, model):
     model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added."))
     assert not chat.send("just add lunch to my cart, don't order").all("confirm")
+
+
+@pytest.mark.parametrize(
+    ("message", "waits"),
+    [
+        ("add a dosa but don't order yet", True),
+        ("do not place the order, just fill my cart", True),
+        ("add it, don't check out", True),
+        ("just add a dosa", True),
+        ("don't order anything spicy, get me lunch", False),
+        ("do not order from Sweet House, get me a dosa", False),
+        ("just add a dosa and order it", False),
+    ],
+)
+def test_which_requests_hold_the_card_back(chat, model, message, waits):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added."))
+    assert bool(chat.send(message).all("confirm")) is not waits
+
+
+def test_a_changed_quantity_shows_the_card_under_either_name(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN})), say("Added."))
+    chat.send("just add lunch")
+    model.then(say("", ("update_cart_item", {"dish_id": PLAIN, "qty": 3})), say("Changed."))
+    assert chat.send("make it three").one("confirm")
+
+
+def test_no_card_for_a_dish_added_and_removed_again(chat, model):
+    model.then(say("", ("add_to_cart", {"dish_id": PLAIN}), ("update_cart_item", {"dish_id": PLAIN, "quantity": 0})), say("Nothing fits."))  # fmt: skip
+    turn = chat.send("lunch")
+    assert "preview_order" not in [s["name"] for s in turn.all("tool_start")] and len(model.requests) == 2
 
 
 def test_no_card_after_a_removal(chat, model):
@@ -691,6 +732,14 @@ def test_ip_cap_covers_every_account(client, chat, model):
     chat.send("hello")
     other = Chat(client, "b@example.com")
     assert other.post({"message": "hello"}).status_code == 429
+
+
+@pytest.mark.parametrize("limits", [{"user_turns_per_day": 1}])
+def test_a_typed_yes_that_goes_to_the_model_counts(chat, model):
+    model.then(say("Want a raita too?", ("add_to_cart", {"dish_id": PLAIN}), ("preview_order", {})))
+    card = chat.send("lunch").one("confirm")
+    assert chat.post({"message": "yes", "conversation_id": chat.conversation_id, "seen_turn": 1}).status_code == 429
+    assert chat.press(card).one("order")
 
 
 @pytest.mark.parametrize("limits", [{"llm_calls_per_day": 2}])

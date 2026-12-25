@@ -38,14 +38,18 @@ PROMISE = re.compile(
     re.IGNORECASE,
 )
 # "If you want, I'll look again" and "tell me and I'll check" wait for the user.
-WAITS_FOR_USER = re.compile(r"\?|\b(?:if|once|when|after|unless|tell me|let me know|say|set|then|and i[’']?ll)\b", re.IGNORECASE)
+WAITS_FOR_USER = re.compile(r"\?|\b(?:if|once|when|after|unless|tell me|let me know|say|set your|and i[’']?ll)\b", re.IGNORECASE)
 CARRY_ON = (
     "(App note: you said what you would do next, but made no tool call for it, so that step was not done. "
     "Do it now, or ask the user one question if you can't.)"
 )
 # "Just add it, don't order yet": the cart changes, and no card is shown for it.
+# "Don't order anything spicy" is about the food, so it still gets a card.
 NO_CARD_YET = re.compile(
-    r"\bjust add\b|\bnot yet\b|\b(?:don[’']?t|do not) (?:\w+ )?(?:order|place|checkout|check out)\b", re.IGNORECASE
+    r"\bjust add\b(?!.*\border\b)|\bnot yet\b|"
+    r"\b(?:don[’']?t|do not) (?:\w+ )?(?:order|place|checkout|check out)"
+    r"(?: (?:it|this|that|anything|(?:(?:the|an|my) )?order))?(?: (?:yet|now|just yet|right now))?\s*(?:[.,;!?]|$|\b(?:and|but)\b)",
+    re.IGNORECASE,
 )
 
 
@@ -311,21 +315,20 @@ class Turn:
                 if call.name == "preview_order":
                     to_preview = False  # refused, and the model has been told why
                 elif call.name in ("add_to_cart", "update_cart_item") and result.ok:
-                    removed = call.name == "update_cart_item" and not arguments.get("quantity")
-                    if not removed and not NO_CARD_YET.search(self.message):
+                    # /mcp also takes "qty".
+                    left = arguments.get("quantity", arguments.get("qty"))
+                    removed = call.name == "update_cart_item" and not left
+                    if not result.data["items"]:
+                        to_preview = False
+                    elif not removed and not NO_CARD_YET.search(self.message):
                         to_preview = True
                 results.append({"role": "tool", "tool_call_id": call.id, "content": _for_model(result)})
             messages += [assistant_message(reply, sent), *results]
 
     async def preview_by_code(self, tools) -> Result:
-        """The card for a cart the model filled. If the model also asked something, a typed "yes"
-        may be the answer to that, so only the card's own button can order."""
+        """The card for a cart the model filled but didn't preview."""
         arguments = attach_limits("preview_order", {}, self.state.avoid_allergens, self.state.veg_only)
-        result = await self.tool(tools, "preview_order", arguments)
-        if result.ok and "?" in self.text:
-            self.state.pending["button_only"] = True
-            await self.save()
-        return result
+        return await self.tool(tools, "preview_order", arguments)
 
     async def ask_model(self, messages: list[dict], definitions: list[dict], deadline: float):
         """One answer from the model, cut off at the turn's deadline or when the user leaves."""
@@ -417,6 +420,10 @@ class Turn:
             self.show_cart(data)
             if name == "preview_order":
                 self.state.pending = cards.from_preview(data, self.state.price_cap)
+                # If the model also asked something ("Want a raita too?"), a typed "yes" may be the
+                # answer to that, so only the card's own button can order.
+                if "?" in self.text:
+                    self.state.pending["button_only"] = True
                 self.record["card"] = "shown"
                 await self.save()
         elif name in ("track_order", "cancel_order") and show_order:
