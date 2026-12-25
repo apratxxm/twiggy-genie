@@ -365,3 +365,19 @@ def test_looser_ways_to_add_one_more_allergy(text, expected):
 @pytest.mark.parametrize("text", ["no chicken + fish", "no chicken | fish", "no chicken, fish"])
 def test_refused_meat_in_any_kind_of_list_is_not_a_request_for_meat(text):
     assert understand.veg_only(text) is not False
+
+
+@pytest.mark.parametrize("text, at_least", [
+    ("allergic to seeds and milk, no peanuts", {"dairy", "peanut", "seed"}),
+    ("allergic to seeds and nuts. No onion please", {"peanut", "tree_nut", "onion", "seed"}),
+    ("intolerant to seeds, milk", {"dairy", "seed"}),
+    ("allergic to nuts and seeds and milk", {"peanut", "tree_nut", "dairy", "seed"}),
+    ("allergic to seeds", {"seed"}),
+    ("allergic to: milk. egg. nuts", {"dairy", "egg", "peanut", "tree_nut"}),
+    ("allergic to: milk (me), egg (wife)", {"dairy", "egg"}),
+    ("allergic to: milk\nMy wife: egg", {"dairy", "egg"}),
+    ("allergic to... milk. egg", {"dairy", "egg"}),
+    ("egg (allergic), milk", {"egg", "dairy"}),
+])  # fmt: skip
+def test_the_looser_reading_never_hides_the_plain_one(text, at_least):
+    assert at_least <= set(understand.allergens(text))

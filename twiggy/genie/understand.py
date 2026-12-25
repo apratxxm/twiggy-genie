@@ -218,26 +218,30 @@ def _ordered(names: list[str]) -> list[str]:
 
 
 # "Nut allergy. Also egg."
-MORE_AFTER = re.compile(r"\b(all?erg(?:y|ies))\s*[.,]?\s*(?:(?:and|also|aur|plus)\b[\s,]*)+([a-z_']+)(?=\s*(?:$|[.,;!?]|too\b))", re.IGNORECASE)
+MORE_AFTER = re.compile(r"\b(all?erg(?:y|ies))\b[\s.,]*(?:(?:and|also|aur|plus)\b[\s,]*)+([a-z_']+)(?=\s*(?:$|[.,;!?]|too\b))", re.IGNORECASE)
 
 
-def _one_list(text: str) -> str:
+def _one_list(text: str, looser: bool = True) -> str:
     """Other ways to write a list become commas: "milk + egg". A dash or a semicolon may also start the
-    order itself ("no peanuts; egg biryani"), so those count only when an allergy is mentioned."""
+    order itself ("no peanuts; egg biryani"), so those count only when an allergy is mentioned. looser: brackets, "Egg too" and the like."""
     text = re.sub(r"[+|\\•·]", ",", re.sub(r"[\u2010\u2011]", " ", text))
-    if ALLERGY.search(text.lower()) or re.search(r"\bno\s+\w+[\u2012-\u2015\u2212]\w+", text.lower()):
+    if looser and ALLERGY.search(text.lower()):
         text = re.sub(r"\.{2,}|…|[()\[\]]|\b(?:as well as|along with|together with)\b", ",", text, flags=re.IGNORECASE)
         text = MORE_AFTER.sub(lambda m: f"{m[1]} to {m[2]}" if _lookup(m[2].lower()) else m[0], text)
         text = re.sub(r"\bseeds?\b", " ", text, flags=re.IGNORECASE)
         text = re.sub(r"[.;](?=\s*[a-z_']+ (?:too|also|as well)\b)", ",", text, flags=re.IGNORECASE)
+    if ALLERGY.search(text.lower()) or re.search(r"\bno\s+\w+[\u2012-\u2015\u2212]\w+", text.lower()):
         text = re.sub(r"[;\u2012-\u2015\u2212]|\.\s*(?=(?:and|also|aur|plus)\b)", ",", text, flags=re.IGNORECASE)
         text = re.sub(r",(?!\s*and\s+(?:also\s+)?to\b)\s*(?:(?:and|also|aur|plus)\b[\s,]*)+", ", ", text, flags=re.IGNORECASE)
+    if looser:
         text = re.sub(r"\b(all?ergic to|all?erg(?:y|ies) to)\s*[:,][\s,]*", r"\1 ", text, flags=re.IGNORECASE)
     return re.sub(r",[\s,]*(?=,)", "", text)
 
 
 def allergens(text: str) -> list[str]:
-    return _ordered(_refused(_normalise(_one_list(text)))[0])
+    """Read twice, because a looser reading that finds one food can hide what the plain one finds."""
+    plain, looser = (_refused(_normalise(_one_list(text, way)))[0] for way in (False, True))
+    return _ordered([*plain, *looser])
 
 
 def merge(old: list[str], new: list[str]) -> list[str]:

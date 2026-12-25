@@ -46,17 +46,22 @@ CARRY_ON = (
 # "I added Bhel Puri instead" with no change to the cart behind it. "I've picked" may be a suggestion, so
 # it doesn't count next to a question.
 CLAIMS_DONE = re.compile(
-    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|went ahead and))* (?:added|ordered|placed)\b|"
+    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|successfully|went ahead and|gone ahead and))* (?:added|ordered|placed)\b|"
+    r"^\W*added\b.*\bcart\b|\border is (?:now )?(?:placed|confirmed)\b|\bi(?:[’']ve| have)? (?:swapped|put)\b.*\b(?:for|cart)\b|"
     r"\b(?:has|have) (?:now |just )?been (?:added|ordered|placed)\b|\bin your cart now\b|\bis now in your cart\b",
     re.IGNORECASE,
 )
 CLAIMS_PICK = re.compile(
-    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|went ahead and))* (?:picked|chose|chosen|selected)\b", re.IGNORECASE
+    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|went ahead and))* (?:picked|chose|chosen|selected)\b"
+    r"(?! out\b)(?!.*\b(?:options|places|restaurants|dishes|two|three|few|some)\b)",
+    re.IGNORECASE,
 )
+# About no change, an older order, or their limits: not a claim that food was added now.
+NO_CLAIM = re.compile(r"\b(?:nothing|no|none|never|not|last|earlier|previous|before|all?erg\w*|limits?|diet|budget)\b|n[’']t\b", re.IGNORECASE)
 NOT_DONE = (
     "(App note: you told the user something was picked, added or ordered, but the cart was not changed in this turn. "
-    "If they asked you to order, add that dish now if it keeps every limit, then call preview_order. "
-    "If not, say plainly that nothing was added.)"
+    "If they only asked a question, add nothing and say that nothing was added. "
+    "If they asked you to order, add that dish now if it keeps every limit, then call preview_order.)"
 )
 SAID_NOTHING = (
     "(App note: your answer was empty, so the user sees nothing. Say in plain words what you found or what "
@@ -416,12 +421,18 @@ class Turn:
 
     def claims_a_change(self, text: str) -> bool:
         """The model says it picked, added or ordered something, and nothing in this turn did."""
-        if {"cart", "order", "card"} & self.record.keys():
+        if self.changed_something():
             return False
-        return bool(CLAIMS_DONE.search(text) or ("?" not in text and CLAIMS_PICK.search(text)))
+        # ₹ amounts have no decimals here, so a full stop ends a sentence. "Not available, so I added X" still counts.
+        parts = [part for part in re.split(r"[.!?\n]+|,|\bso\b|\bbut\b", text) if not NO_CLAIM.search(part)]
+        return any(CLAIMS_DONE.search(p) or ("?" not in text and CLAIMS_PICK.search(p)) for p in parts)
+
+    def changed_something(self) -> bool:
+        """A card they typed past ("not answered") is an old one, not something this turn did."""
+        return bool({"cart", "order"} & self.record.keys()) or self.record.get("card", "not answered") != "not answered"
 
     def correct_claim(self) -> None:
-        if self.claimed and not ({"cart", "order", "card"} & self.record.keys()):
+        if self.claimed and not self.changed_something():
             self.say(f"\n{cards.NOTHING_ADDED}")
 
     def note_missing(self, name: str, arguments: dict | None, result: Result) -> bool:
