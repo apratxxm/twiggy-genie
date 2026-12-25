@@ -52,7 +52,7 @@ def test_not_a_clear_yes(text):
 @pytest.mark.parametrize("text", [
     "", "   ", "I\u2019m hungry", "I want some food please", "mujhe bhook lagi hai", "khana chahiye", "surprise me",
     "make it 2", "2 more", "anything good",
-    "suggest something", "what should I eat?", "feed me", "hello there", "???",
+    "suggest something", "what should I eat?", "feed me", "hello there", "???", "\U0001f44d", "I'd like to make my order",
 ])  # fmt: skip
 def test_ask_when_every_word_says_nothing(text):
     assert should_ask(text, has_context=False)
@@ -60,7 +60,7 @@ def test_ask_when_every_word_says_nothing(text):
 
 
 @pytest.mark.parametrize("text", [
-    "show my order", "my order?", "find my orders", "\U0001f355", "what is in my cart", "momos", "I want lunch", "kuch tikha", "300 ke andar", "what's in my cart", "did it go through?", "jaldi",
+    "show my order", "my order?", "find my orders", "\U0001f355", "I want \U0001f355", "what is in my cart", "momos", "I want lunch", "kuch tikha", "300 ke andar", "what's in my cart", "did it go through?", "jaldi",
     "order from Spice House 7", "get me Zorblax", "\u092c\u093f\u0930\u092f\u093e\u0928\u0940",
 ])  # fmt: skip
 def test_a_word_that_could_be_food_is_enough(text):

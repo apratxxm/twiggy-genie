@@ -61,11 +61,11 @@ def should_ask(message: str, has_context: bool) -> bool:
     if has_context:
         return False
     text = _plain(message)
-    if re.search(r"\bmy orders?\b", text):  # "show my order" is about an order, "order food" isn't
+    if re.search(r"(?<!make )(?<!place )(?<!order )\bmy orders?\b", text):  # "show my order" is about an order, "order food" isn't
+        return False
+    if re.search("[\U0001f32d-\U0001f37f\U0001f950-\U0001f96f]", text):  # an emoji of food or drink
         return False
     words = re.findall(r"\w+", text)
-    if not words:  # nothing, or only punctuation. A lone emoji may be a pizza.
-        return text.isascii()
     return all(word in SAYS_NOTHING or word.isdigit() for word in words)
 
 

@@ -139,3 +139,18 @@ def test_reading_the_result_again_changes_nothing():
 @pytest.mark.parametrize("word", FOODS)
 def test_the_chat_and_the_profile_read_a_food_the_same_way(word):
     assert normalise_allergens([word]) == avoid(*FOODS[word])
+
+
+@pytest.mark.parametrize("typed, known", [
+    ("peanut soy milk egg", {"peanut", "soy", "dairy", "egg"}), ("soy\nmilk\neggs", {"soy", "dairy", "egg"}),
+    ("soy - milk - egg", {"soy", "dairy", "egg"}), ("soy. milk. egg.", {"soy", "dairy", "egg"}),
+    ("peanut\nbutter", {"peanut", "dairy"}), ("almond milk", {"tree_nut", "dairy"}), ("no peanut butter", {"peanut"}),
+    ("milk_and_eggs", {"dairy", "egg"}),
+])  # fmt: skip
+def test_a_list_never_loses_an_allergen(typed, known):
+    assert normalise_allergens([typed]) == avoid(*known)
+
+
+@pytest.mark.parametrize("typed, kept", [("no sauce", "sauce"), ("oil", "oil"), ("allergic to powder", "powder")])
+def test_a_vague_name_alone_is_kept(typed, kept):
+    assert normalise_allergens([typed]) == avoid(unverified=[kept])

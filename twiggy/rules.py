@@ -11,13 +11,13 @@ TRACKED = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "she
 # What people say -> what we block. "fish" is ours: the dataset does not track it.
 ALIASES: dict[str, frozenset[str]] = {}
 for _allergens, _names in (
-    ({"peanut"}, "groundnut, ground nut, pea nut, peanut butter, mungfali, moongfali, mungphali, moongphali, shengdana"),
-    ({"tree_nut"}, "treenut, cashew, cashew nut, cashewnut, kaju, almond, almond milk, badam, walnut, akhrot"),
+    ({"peanut"}, "groundnut, ground nut, pea nut, mungfali, moongfali, mungphali, moongphali, shengdana"),
+    ({"tree_nut"}, "treenut, cashew, cashew nut, cashewnut, kaju, almond, badam, walnut, akhrot"),
     ({"tree_nut"}, "pistachio, pista, hazelnut, pecan"),
     ({"peanut", "tree_nut"}, "nut"),
     ({"dairy"}, "milk, lactose, paneer, cheese, butter, curd, ghee, cream, yogurt, yoghurt, whey, doodh, dudh, dahi"),
     ({"gluten"}, "wheat, maida, atta, rava, sooji, suji, gehu, gehun, celiac, coeliac"),
-    ({"soy"}, "soya, soybean, soya bean, soy bean, soy milk, soya milk, tofu"),
+    ({"soy"}, "soya, soybean, soya bean, soy bean, tofu"),
     ({"egg"}, "eggless, anda, ande, anday"),
     ({"shellfish"}, "shell fish, prawn, shrimp, crab, lobster, jhinga"),
     ({"fish"}, "fish, machli, machhli"),
@@ -27,9 +27,11 @@ for _allergens, _names in (
 
 # Words around an allergen that don't name one: "allergic to peanuts", "gluten free", "no allergies".
 FILLER = frozenset(
-    """none no nil nothing not na n a an any anything all allergy allergies allergic to of the i im am my have is are
-    free intolerance intolerant severe severely mild se hai product products sauce oil powder""".split()
+    """none no nil nothing not na n a an allergy allergies allergic to of the i im am my have is are
+    free intolerance intolerant severe severely mild se hai""".split()
 )
+# Dropped next to a name we know ("soy sauce"), but kept alone: "no sauce" means something.
+VAGUE = frozenset("any anything all product products sauce oil powder".split())
 
 
 @dataclass(frozen=True)
@@ -53,8 +55,11 @@ def normalise_allergens(names: list[str]) -> Allergens:
     unverified: set[str] = set()
     for typed in names:
         text = re.sub(r"['\u2019]", "", typed.lower())
-        for part in re.split(r"[,;/&+|]|\band\b|\bor\b|\baur\b", text):
-            words = re.sub(r"[-_.:!?*\"()\[\]]", " ", part).split()
+        for part in re.split(r"[,;/&+|\n\r.]|\s-+\s|\band\b|\bor\b|\baur\b", text.replace("_", " ")):
+            words = re.sub(r"[-:!?*\"()\[\]]", " ", part).split()
+            words = [word for word in words if word not in FILLER]
+            if words == ["peanut", "butter"]:  # not dairy. In a longer list, butter may be its own item.
+                words = ["peanut"]
             found, rest = _read(words)
             known |= found
             if rest:
@@ -74,10 +79,10 @@ def _read(words: list[str]) -> tuple[set[str], list[str]]:
                 found |= meaning
                 break
         else:
-            if words[0] not in FILLER:
-                rest.append(words[0])
+            rest.append(words[0])
         words = words[size:]
-    return found, rest
+    named = [word for word in rest if word not in VAGUE]
+    return found, named if found or named else rest
 
 
 def _meaning(name: str) -> frozenset[str]:

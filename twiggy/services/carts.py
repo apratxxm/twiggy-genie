@@ -54,8 +54,11 @@ def remember_allergens(sessions, user_id: int, extra: list[str] | None) -> None:
     assistant could get past the refusal by retrying without mentioning it.
     """
     if extra:
-        with sessions.begin() as session:
-            merge_allergens(lock_cart(session, user_id), extra)
+        # The ones we can check first, so that too many unknown ones can't take them down too.
+        known = sorted(rules.normalise_allergens(extra).known)
+        for names in (known, extra):
+            with sessions.begin() as session:
+                merge_allergens(lock_cart(session, user_id), names)
 
 
 def forget_allergens(session, user_id: int) -> CartOut:

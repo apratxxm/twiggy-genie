@@ -254,3 +254,11 @@ def test_an_allergy_is_kept_when_another_search_argument_is_invalid(eval_token, 
     )
     assert bad.is_error and "INVALID_ARGUMENT" in bad.content[0].text
     assert cart.structured_content["avoiding"] == ["dairy"]
+
+
+def test_too_many_unknown_allergens_do_not_lose_a_known_one(sessions):
+    user = make_user(sessions)
+    with pytest.raises(ServiceError):
+        carts.remember_allergens(sessions, user, ["peanut", *(f"thing{n}" for n in range(60))])
+    with sessions() as session:
+        assert session.get(Cart, user).avoid_allergens == ["peanut"]
