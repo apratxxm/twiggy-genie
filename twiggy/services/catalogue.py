@@ -74,9 +74,33 @@ def blocked(dish: Dish, restaurant: Restaurant, diet: str, allergens: rules.Alle
     return rules.blocked_reason(row, restaurant.cuisine, diet, allergens)
 
 
+def singular(word: str) -> str:
+    """"dosas" should find "dosa"."""
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
 def _words(query: str | None) -> list[str]:
-    """The words to look for. "dosas" should find "dosa"."""
-    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in (query or "").lower().split()]
+    """The words to look for."""
+    return [singular(word) for word in (query or "").lower().split()]
+
+
+def named_words(query: str) -> list[str]:
+    """The words of a query that name something, as search looks for them. None after a "not"."""
+    if _TURNS_AROUND.search(query):
+        return []
+    words = [word for word in re.findall(r"[^\W_]+", query.lower()) if word not in _NOT_A_NAME | _READ_AS_FILTERS]
+    return [singular(word) for word in words]
+
+
+def _cheapest(session, user: User, filters: SearchFilters, allergens: rules.Allergens, jain: bool) -> int | None:
+    """The lowest price of any dish here that this user can have."""
+    rows = select(Dish, Restaurant).join(Restaurant).where(Restaurant.city == user.city, Restaurant.is_open)
+    if filters.veg_only or jain:
+        rows = rows.where(Dish.veg_type == "veg")
+    if jain:
+        rows = rows.where(Dish.jain_friendly)
+    allowed = (d.price for d, r in session.execute(rows) if not blocked(d, r, user.diet, allergens))
+    return min(allowed, default=None)
 
 
 def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules.Allergens, unsafe: int, jain: bool) -> str:
@@ -92,6 +116,14 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
     cuisines = sorted(session.scalars(select(Restaurant.cuisine).distinct()))
     if filters.cuisine and filters.cuisine.strip().lower() not in [c.lower() for c in cuisines]:
         return f"No such cuisine. Use one of: {', '.join(cuisines)}."
+    open_here = select(Restaurant.cuisine).where(Restaurant.city == user.city, Restaurant.is_open).distinct()
+    here = sorted(session.scalars(open_here))
+    if filters.cuisine and here and filters.cuisine.strip().lower() not in [c.lower() for c in here]:
+        return (
+            f"No open restaurant in {user.city} is a {filters.cuisine.strip()} one, whatever the other filters. "
+            f"Tell the user. Cuisines here: {', '.join(here)}. A dish may still be sold elsewhere: search its name "
+            "once without cuisine."
+        )
     if filters.query:
         words = _words(filters.query)
         named = select(Dish.name, Restaurant.name, Restaurant.cuisine).join(Restaurant)
@@ -101,14 +133,13 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
         dishes = " | ".join({dish for dish, _, _ in rows}).lower()
         missing = [] if sold else [word for word in words if word not in dishes]
         if missing:
-            here = select(Restaurant.cuisine).where(Restaurant.city == user.city, Restaurant.is_open).distinct()
             left = [word for word in words if word not in missing]
             note = f"No dish in {user.city} has {' or '.join(map(repr, missing))} in its name, at any price. "
             if left:
                 note += f"You can search for {' '.join(left)!r} instead. "
             return note + (
                 "query matches names only: use min_spice or max_price for the rest. "
-                f"Tell the user if what they want isn't sold. Cuisines here: {', '.join(sorted(session.scalars(here)))}."
+                f"Tell the user if what they want isn't sold. Cuisines here: {', '.join(here)}."
             )
     used = filters.model_dump(exclude_defaults=True, exclude={"limit", "avoid_allergens"})
     used = [*used, *(["jain"] if jain else [])]
@@ -117,6 +148,10 @@ def _nothing_found(session, user: User, filters: SearchFilters, allergens: rules
     note = f"Nothing matched all of: {', '.join(used)}. Tell the user, or relax one of them."
     if filters.query:
         note += " query matches names only, so try one word like 'dosa', and use min_spice or max_price for the rest."
+    if filters.max_price is not None:
+        cheapest = _cheapest(session, user, filters, allergens, jain)
+        if cheapest is not None and cheapest > filters.max_price:
+            note += f" The cheapest dish this user can have here is ₹{cheapest}, so no search under that will find any."
     return note
 
 
@@ -138,8 +173,10 @@ def _closed_note(session, city: str, words: list[str]) -> str | None:
 _NOT_A_NAME = frozenset(
     "a an the some any of for in with and or to my me i want please order get find show something anything "
     "nice good great best tasty light food foods dish dishes meal meals item items option options "
+    "cheap cheapest quick fast fresh delicious yummy filling popular "
     "khana kuch breakfast lunch dinner supper brunch snack snacks today tonight now".split()
 )
+_READ_AS_FILTERS = frozenset(("spicy", "vegetarian", "jain"))  # by _read_query, below
 _TURNS_AROUND = re.compile(r"\b(?:no|not|non\w*|never|without|less|low|free|except|but|avoid|dont|nahi|nahin|na|mat|bina|kam|mild\w*|medium)\b|n[’']t\b", re.IGNORECASE)
 
 

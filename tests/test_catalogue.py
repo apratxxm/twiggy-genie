@@ -300,3 +300,21 @@ def test_a_dish_the_city_does_not_sell_is_said_so_whatever_the_filters(client, l
     for query in ("biryani", "South Indian", "Sweet House 6", "South Indian dosa"):
         note = search(client, query=query, max_price=1)["notes"][-1]
         assert "max_price" in note and "at any price" not in note
+
+
+def test_a_cuisine_the_city_does_not_have_is_said(client, login):
+    login(city="Mumbai", diet="nonveg")
+    (note,) = search(client, cuisine="Desserts", max_price=150)["notes"]
+    assert "No open restaurant in Mumbai is a Desserts one" in note and "Street Food" in note and "relax" not in note
+
+
+def test_a_price_below_every_dish_says_the_lowest(client, login):
+    login(city="Hyderabad", diet="veg", allergens=["tree_nut"])
+    note = search(client, max_price=10)["notes"][-1]
+    cheapest = int(note.split("₹")[1].split(",")[0])
+    assert search(client, max_price=cheapest)["restaurants"] and not search(client, max_price=cheapest - 1)["restaurants"]
+
+
+def test_words_that_name_nothing_do_not_hide_a_dish(client, login):
+    login()
+    assert search(client, query="cheap dosa")["restaurants"] == search(client, query="dosa")["restaurants"]

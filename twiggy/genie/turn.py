@@ -18,7 +18,7 @@ import anyio
 from anyio import to_thread
 
 from twiggy import ask_or_act
-from twiggy.genie import cards, prompt, store, understand
+from twiggy.genie import cards, missing, prompt, store, understand
 from twiggy.genie.events import LLMLimit, LLMUnavailable, ToolsUnavailable, TurnError, TurnLimit, sse
 from twiggy.genie.llm import Chat, assistant_message
 from twiggy.genie.tools import Result, attach_limits, open_session, veg_refusal
@@ -43,6 +43,17 @@ CARRY_ON = (
     "(App note: you said what you would do next, but made no tool call for it, so that step was not done. "
     "Do it now, or ask the user one question if you can't.)"
 )
+SAID_NOTHING = (
+    "(App note: your answer was empty, so the user sees nothing. Say in plain words what you found or what "
+    "isn't available, and what they could have instead.)"
+)
+LOOKUPS_BEFORE_NOTE = 4  # half of the turn's calls, which leaves room to add a dish and preview it
+ENOUGH_LOOKING = (
+    "(App note: that is enough searching. If what they asked for wasn't found, it isn't sold here: say so. "
+    "If they asked for food, add the closest dish you have already seen that keeps every limit, then call "
+    "preview_order. If nothing fits, or they only asked a question, answer now.)"
+)
+OUT_OF_CALLS = "(App note: no tool calls are left this turn. Answer the user now, from what you have already seen.)"
 # "Just add it, don't order yet": the cart changes, and no card is shown for it.
 # "Don't order anything spicy" is about the food, so it still gets a card.
 NO_CARD_YET = re.compile(
@@ -80,6 +91,8 @@ class Turn:
         self.tools: list[dict] = []
         self.order: dict | None = None
         self.record: dict = {}
+        self.asked_for: list[tuple[str, ...]] = []  # named by the user, and missing from a search
+        self.added = False  # a dish went into the cart this turn
 
     # ---- the whole turn
 
@@ -278,9 +291,19 @@ class Turn:
             *prompt.history(earlier),
             {"role": "user", "content": self.message},
         ]
+        try:
+            await self.model_steps(tools, messages, definitions, offered)
+        except TurnLimit:
+            await self.tell_missing(tools, profile.city)
+            raise
+        await self.tell_missing(tools, profile.city)
+        if not self.text.strip() and self.state.pending is None and not ({"cart", "order"} & self.record.keys()):
+            self.say(cards.NO_ANSWER)
+
+    async def model_steps(self, tools, messages: list[dict], definitions: list[dict], offered: set[str]) -> None:
         deadline = anyio.current_time() + self.settings.turn_seconds
-        calls_made = 0
-        reminded = previewed = to_preview = False
+        calls_made = lookups = 0
+        reminded = previewed = to_preview = out_of_calls = enough = False
         while True:
             reply = await self.ask_model(messages, definitions, deadline)
             if not reply.tool_calls:
@@ -296,6 +319,8 @@ class Turn:
                     note = f"(App note: preview_order was refused. Tell the user why. {_for_model(result)})"
                 elif not reminded and PROMISE.search(reply.text) and not WAITS_FOR_USER.search(reply.text):
                     reminded, note = True, CARRY_ON
+                elif not reminded and not self.text.strip():
+                    reminded, note = True, SAID_NOTHING
                 else:
                     return
                 if reply.text:
@@ -304,8 +329,19 @@ class Turn:
                 continue
             sent, results = [], []
             for call in reply.tool_calls:
-                if calls_made >= self.settings.turn_tool_calls or anyio.current_time() >= deadline:
+                if anyio.current_time() >= deadline:
                     raise TurnLimit
+                if calls_made >= self.settings.turn_tool_calls:
+                    if to_preview and not previewed:
+                        previewed = True
+                        if (await self.preview_by_code(tools)).ok:
+                            return
+                    if out_of_calls and not results:
+                        raise TurnLimit  # it was told, and still didn't answer
+                    out_of_calls = True
+                    sent.append(json.dumps(_parse_arguments(call.arguments) or {}, ensure_ascii=False))
+                    results.append({"role": "tool", "tool_call_id": call.id, "content": "Not run: no calls are left."})
+                    continue
                 calls_made += 1
                 arguments = _parse_arguments(call.arguments)
                 sent.append(json.dumps(arguments or {}, ensure_ascii=False))
@@ -315,6 +351,7 @@ class Turn:
                 if call.name == "preview_order":
                     to_preview = False  # refused, and the model has been told why
                 elif call.name in ("add_to_cart", "update_cart_item") and result.ok:
+                    self.added = self.added or call.name == "add_to_cart"
                     # /mcp also takes "qty".
                     left = arguments.get("quantity", arguments.get("qty"))
                     removed = call.name == "update_cart_item" and not left
@@ -322,8 +359,46 @@ class Turn:
                         to_preview = False
                     elif not removed and not NO_CARD_YET.search(self.message):
                         to_preview = True
+                if call.name in ("search_restaurants", "get_menu"):
+                    lookups += 1
+                    self.note_missing(call.name, arguments, result)
                 results.append({"role": "tool", "tool_call_id": call.id, "content": _for_model(result)})
             messages += [assistant_message(reply, sent), *results]
+            if out_of_calls:
+                messages.append({"role": "user", "content": OUT_OF_CALLS})
+            elif lookups >= LOOKUPS_BEFORE_NOTE and not enough and not to_preview:
+                enough = True
+                messages.append({"role": "user", "content": ENOUGH_LOOKING})
+
+    def note_missing(self, name: str, arguments: dict | None, result: Result) -> None:
+        """Keep what the user named, if this search didn't have it. A narrower search may be why."""
+        if name != "search_restaurants" or not result.ok:
+            return
+        asked = missing.asked_for(arguments, self.message, self.state.avoid_allergens)
+        known = any(set(asked) <= set(earlier) for earlier in self.asked_for)  # "egg rice" after "egg fried rice"
+        if asked and not known and not missing.is_sold(asked, result.data):
+            self.asked_for.append(asked)
+
+    async def tell_missing(self, tools, city: str | None) -> None:
+        """Say what they asked for and can't have, unless the model did. Checked first with a search
+        that has only the user's own limits, because the model may have narrowed its own."""
+        gone = []
+        for asked in self.asked_for[:2]:
+            if missing.already_said(asked, self.text):
+                continue
+            arguments = {"query": " ".join(asked), "limit": 50}
+            if self.state.price_cap is not None:
+                arguments["max_price"] = self.state.price_cap
+            arguments = attach_limits("search_restaurants", arguments, self.state.avoid_allergens, self.state.veg_only)
+            try:
+                found = await self.tool(tools, "search_restaurants", arguments, traced=False)
+            except ToolsUnavailable:
+                return  # the answer or the card stands without it
+            if found.ok and not missing.is_sold(asked, found.data):
+                gone.append(asked)
+        if gone:
+            text = missing.sentence(gone, city, self.state.price_cap, self.record.get("card") == "shown" and self.added)
+            self.say(f"\n{text}" if self.text else text)
 
     async def preview_by_code(self, tools) -> Result:
         """The card for a cart the model filled but didn't preview."""

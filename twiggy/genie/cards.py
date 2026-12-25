@@ -12,6 +12,7 @@ REASONS = {
 }
 NOT_ORDERED = "Not ordered. Your cart is still here."
 NOTHING_NEW = "There was nothing new to confirm. If a card is shown, look at it and answer again."
+NO_ANSWER = "I couldn't find an answer to that. Try a dish, a cuisine or a budget."
 QUESTION = "What would you like? A dish or cuisine, a budget, or how soon you need it."
 # Why a yes didn't order, when the fix is a fresh preview.
 STALE = {
