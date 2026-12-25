@@ -16,7 +16,7 @@ SAYS_NOTHING = frozenset(
     i im am m ll d me my mine we us you your u to for of a an the some any and or so just now
     want wanna need would like could can get give bring send have find show order buy eat feel feeling
     hungry starving food foods khana meal dish dishes item items something anything everything whatever
-    nice good great tasty yummy delicious best favourite favorite surprise
+    nice good great tasty yummy delicious best favourite favorite surprise suggest recommend what should feed there
     it that this these those one ones two three four five more another again same make add extra
     mujhe mere hum humein kuch bhi kuchh koi accha acha achha chahiye chaiye do de dena dedo mangwa mangao
     khilao khilado bhook bhookh lagi lag rahi hai hu hoon ek aur wahi woh wo vo yeh ye phir se
@@ -60,7 +60,12 @@ def should_ask(message: str, has_context: bool) -> bool:
     """
     if has_context:
         return False
-    words = re.findall(r"\w+", _plain(message))
+    text = _plain(message)
+    if re.search(r"\bmy orders?\b", text):  # "show my order" is about an order, "order food" isn't
+        return False
+    words = re.findall(r"\w+", text)
+    if not words:  # nothing, or only punctuation. A lone emoji may be a pizza.
+        return text.isascii()
     return all(word in SAYS_NOTHING or word.isdigit() for word in words)
 
 

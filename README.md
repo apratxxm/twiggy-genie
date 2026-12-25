@@ -88,8 +88,8 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Restaurants, menus, filters, cart, order lifecycle | Built |
 | MCP server with a token per user | Built, tested with the MCP SDK's client, MCP Inspector and Claude Code |
 | Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model |
-| Diet and allergen blocks, second yes above ₹2,000, planted text ignored | In progress: `rules.py`, `confirm.py` |
-| Yes and "ask or act" decisions | In progress: `ask_or_act.py` |
+| Diet and allergen blocks, second yes above ₹2,000, planted text ignored | Built |
+| Yes and "ask or act" decisions | Built |
 | Eval script | Built, not run on a real model yet |
 | Streaming answers and visible tool calls | Built |
 | Suggestions from past orders, the time of day and the weather | Built |

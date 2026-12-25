@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from twiggy.genie.understand import FOODS
 from twiggy.rules import Allergens, blocked_reason, normalise_allergens, second_confirmation_reasons
 
 DATA = Path(__file__).parent.parent / "data"
@@ -105,3 +106,36 @@ def test_no_unsafe_dish_in_the_whole_dataset():
 ])
 def test_second_confirmation(total, budget, allergens, expected):
     assert second_confirmation_reasons(total, budget, allergens) == expected
+
+
+@pytest.mark.parametrize("typed, known", [
+    ("kaju", {"tree_nut"}), ("cashewnuts", {"tree_nut"}), ("all nuts", {"peanut", "tree_nut"}),
+    ("no peanuts", {"peanut"}), ("allergic to peanuts", {"peanut"}), ("peanut allergy.", {"peanut"}),
+    ("I'm allergic to tree nuts", {"tree_nut"}), ("ground nuts", {"peanut"}), ("peanut butter", {"peanut"}),
+    ("gluten free", {"gluten"}), ("dairy-free", {"dairy"}), ("lactose intolerance", {"dairy"}), ("celiac", {"gluten"}),
+    ("shell fish", {"shellfish"}), ("soy sauce", {"soy"}), ("suji", {"gluten"}), ("whey", {"dairy"}),
+    ("peanuts, soy", {"peanut", "soy"}), ("peanut/soy", {"peanut", "soy"}), ("milk and eggs", {"dairy", "egg"}),
+])  # fmt: skip
+def test_ways_to_name_what_we_can_check(typed, known):
+    assert normalise_allergens([typed]) == avoid(*known)
+
+
+@pytest.mark.parametrize("typed", ["none", "no", "No allergies", "N/A", "nil", "nothing", "-", "."])
+def test_ways_to_say_no_allergies(typed):
+    assert normalise_allergens([typed]) == avoid()
+
+
+def test_an_unknown_name_next_to_a_known_one_is_kept():
+    assert normalise_allergens(["peanut and mustard"]) == avoid("peanut", unverified=["mustard"])
+    assert normalise_allergens(["sesame seeds peanuts"]) == avoid("peanut", unverified=["sesame seeds"])
+
+
+def test_reading_the_result_again_changes_nothing():
+    """Carts store the names and read them back."""
+    once = normalise_allergens(["Sesame seeds!", "no kaju", "seafood", "tree-nuts"])
+    assert normalise_allergens(sorted(once.known | once.unverified)) == once
+
+
+@pytest.mark.parametrize("word", FOODS)
+def test_the_chat_and_the_profile_read_a_food_the_same_way(word):
+    assert normalise_allergens([word]) == avoid(*FOODS[word])

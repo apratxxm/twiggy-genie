@@ -3,26 +3,33 @@
 Spec: docs/DESIGN.md, "Rules". Tests: tests/test_rules.py.
 """
 
+import re
 from dataclasses import dataclass
 
 TRACKED = frozenset({"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"})
 
 # What people say -> what we block. "fish" is ours: the dataset does not track it.
-ALIASES: dict[str, set[str]] = {
-    "fish": {"fish"},
-    "seafood": {"fish", "shellfish"}, "sea food": {"fish", "shellfish"},
-    "prawn": {"shellfish"}, "shrimp": {"shellfish"}, "crab": {"shellfish"}, "lobster": {"shellfish"},
-    "nut": {"peanut", "tree_nut"},
-    "groundnut": {"peanut"},
-    "tree nut": {"tree_nut"}, "treenut": {"tree_nut"},
-    "cashew": {"tree_nut"}, "almond": {"tree_nut"}, "walnut": {"tree_nut"}, "pistachio": {"tree_nut"},
-    "cashew nut": {"tree_nut"}, "hazelnut": {"tree_nut"}, "pecan": {"tree_nut"},
-    "milk": {"dairy"}, "lactose": {"dairy"}, "paneer": {"dairy"}, "cheese": {"dairy"}, "butter": {"dairy"},
-    "curd": {"dairy"}, "ghee": {"dairy"}, "cream": {"dairy"}, "yogurt": {"dairy"}, "yoghurt": {"dairy"},
-    "dairy product": {"dairy"}, "milk product": {"dairy"},
-    "wheat": {"gluten"}, "maida": {"gluten"}, "atta": {"gluten"}, "rava": {"gluten"}, "sooji": {"gluten"},
-    "soya": {"soy"}, "soybean": {"soy"}, "soya bean": {"soy"}, "tofu": {"soy"},
-}
+ALIASES: dict[str, frozenset[str]] = {}
+for _allergens, _names in (
+    ({"peanut"}, "groundnut, ground nut, pea nut, peanut butter, mungfali, moongfali, mungphali, moongphali, shengdana"),
+    ({"tree_nut"}, "treenut, cashew, cashew nut, cashewnut, kaju, almond, almond milk, badam, walnut, akhrot"),
+    ({"tree_nut"}, "pistachio, pista, hazelnut, pecan"),
+    ({"peanut", "tree_nut"}, "nut"),
+    ({"dairy"}, "milk, lactose, paneer, cheese, butter, curd, ghee, cream, yogurt, yoghurt, whey, doodh, dudh, dahi"),
+    ({"gluten"}, "wheat, maida, atta, rava, sooji, suji, gehu, gehun, celiac, coeliac"),
+    ({"soy"}, "soya, soybean, soya bean, soy bean, soy milk, soya milk, tofu"),
+    ({"egg"}, "eggless, anda, ande, anday"),
+    ({"shellfish"}, "shell fish, prawn, shrimp, crab, lobster, jhinga"),
+    ({"fish"}, "fish, machli, machhli"),
+    ({"fish", "shellfish"}, "seafood, sea food"),
+):
+    ALIASES.update({name: frozenset(_allergens) for name in _names.split(", ")})
+
+# Words around an allergen that don't name one: "allergic to peanuts", "gluten free", "no allergies".
+FILLER = frozenset(
+    """none no nil nothing not na n a an any anything all allergy allergies allergic to of the i im am my have is are
+    free intolerance intolerant severe severely mild se hai product products sauce oil powder""".split()
+)
 
 
 @dataclass(frozen=True)
@@ -34,9 +41,10 @@ class Allergens:
 def normalise_allergens(names: list[str]) -> Allergens:
     """Turn what the user typed into names we can check.
 
-    - Ignore case, outer spaces, blanks and "none" (in any case: "None").
+    - Ignore case, punctuation, blanks and "none" (in any case: "None").
     - "tree-nut", "tree_nut" and "tree  nut" are all the same name.
-    - Ignore a final "allergy": "peanut allergy" means peanut.
+    - Look past the words around it: "no peanuts", "gluten free" and "peanut allergy" name one allergen each.
+    - One text can name several: "peanuts, soy".
     - A plural means the same as its singular: "peanuts", "eggs".
     - A TRACKED name stays as it is. An alias becomes everything it maps to.
     - Anything else goes in `unverified`, lowercased. Never drop it silently.
@@ -44,22 +52,43 @@ def normalise_allergens(names: list[str]) -> Allergens:
     known: set[str] = set()
     unverified: set[str] = set()
     for typed in names:
-        name = " ".join(typed.lower().replace("-", " ").replace("_", " ").split())
-        name = name.removesuffix(" allergy").removesuffix(" allergies")
-        if name in ("", "none"):
-            continue
-        meaning = _meaning(name) or _meaning(name.removesuffix("s"))
-        if meaning:
-            known |= meaning
-        else:
-            unverified.add(name)
+        text = re.sub(r"['\u2019]", "", typed.lower())
+        for part in re.split(r"[,;/&+|]|\band\b|\bor\b|\baur\b", text):
+            words = re.sub(r"[-_.:!?*\"()\[\]]", " ", part).split()
+            found, rest = _read(words)
+            known |= found
+            if rest:
+                unverified.add(" ".join(rest))
     return Allergens(frozenset(known), frozenset(unverified))
 
 
-def _meaning(name: str) -> set[str]:
+def _read(words: list[str]) -> tuple[set[str], list[str]]:
+    """The allergens these words name, and the words we don't know. Two words are tried before one,
+    so "shell fish" isn't read as fish."""
+    found: set[str] = set()
+    rest: list[str] = []
+    while words:
+        for size in (2, 1):
+            meaning = _meaning(" ".join(words[:size]))
+            if meaning:
+                found |= meaning
+                break
+        else:
+            if words[0] not in FILLER:
+                rest.append(words[0])
+        words = words[size:]
+    return found, rest
+
+
+def _meaning(name: str) -> frozenset[str]:
     """The allergens a name stands for. Empty if we don't know it."""
-    tracked = name.replace(" ", "_")
-    return {tracked} if tracked in TRACKED else ALIASES.get(name, set())
+    for form in (name, name.removesuffix("s")):
+        tracked = form.replace(" ", "_")
+        if tracked in TRACKED:
+            return frozenset({tracked})
+        if form in ALIASES:
+            return ALIASES[form]
+    return frozenset()
 
 
 def blocked_reason(dish: dict, cuisine: str, diet: str, allergens: Allergens) -> str | None:

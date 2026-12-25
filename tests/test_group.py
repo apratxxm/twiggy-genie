@@ -368,10 +368,7 @@ def test_a_close_racing_an_add(concurrent_sessions):
 
 
 def preview(sessions, user):
-    try:
-        return run(sessions, confirm.preview_order, user, [])
-    except NotImplementedError:
-        pytest.skip("twiggy/confirm.py is not written yet")
+    return run(sessions, confirm.preview_order, user, [])
 
 
 def test_a_friends_add_voids_the_first_yes(sessions):
