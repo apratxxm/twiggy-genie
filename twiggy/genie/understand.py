@@ -356,6 +356,17 @@ DECLINE_FILLER = set("""thanks thank you please pls it that this the order karo 
 yet place mind never i want to leave de rahne dena karna karein sorry ok okay""".split())
 
 
+COUNTS = dict(zip("two three four five six seven eight nine ten eleven twelve dozen teen char paanch".split(),
+                  (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 3, 4, 5)))  # fmt: skip
+
+
+def biggest_count(text: str) -> int | None:
+    """The largest number in the message that could be a number of dishes (the cart takes up to 20 of one).
+    "One" and "do" are left out: "a good one", "kar do"."""
+    counts = [int(n) if n.isdecimal() else COUNTS.get(n, 0) for n in re.findall(r"(?<![\d.,])\d{1,2}(?![\d.,]*\d)|[a-z]+", text.lower())]
+    return max((n for n in counts if 1 <= n <= 20), default=None)
+
+
 def only_declines(text: str) -> bool:
     """True if the message says no and nothing else."""
     words = re.findall(r"[a-z']+|\d+|[^\s\x00-\x7f]", _normalise(text))

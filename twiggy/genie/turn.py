@@ -122,6 +122,7 @@ class Turn:
         self.record: dict = {}
         self.asked_for: list[tuple[str, ...]] = []  # named by the user, and missing from a search
         self.added = False  # a dish went into the cart this turn
+        self.count_checked = False
         self.claimed = False  # its last answer says something was added, and nothing was
         self.in_cart: list[dict] = []  # its lines, after the last change
         self.words = ""  # what the user said, with the message a question of ours was about
@@ -517,12 +518,28 @@ class Turn:
         elif arguments is None:
             refused = Result(False, code="INVALID_ARGUMENT", message="The arguments were not a JSON object.")
         else:
-            arguments = attach_limits(call.name, arguments, self.state.avoid_allergens, self.state.veg_only)
-            return await self.tool(tools, call.name, arguments, call_id=call.id)
+            said = self.too_many(call.name, arguments)
+            if said:
+                self.count_checked = True
+                refused = Result(False, code="CHECK_QUANTITY", message=(
+                    f"Nothing was added. You sent more than the user's number, {said}. Add {said}, unless they clearly meant more, "
+                    "such as 2 each for 5 people: then send the same call again."
+                ))  # fmt: skip
+            else:
+                arguments = attach_limits(call.name, arguments, self.state.avoid_allergens, self.state.veg_only)
+                return await self.tool(tools, call.name, arguments, call_id=call.id)
         name = call.name[:64]
         self.tool_started(call.id, name, arguments or {})
         self.tool_ended(call.id, name, refused)
         return refused
+
+    def too_many(self, name: str, arguments: dict) -> int | None:
+        """The user's own number, if the model adds more than that. Asked once a turn, never decided here."""
+        sent = arguments.get("quantity", arguments.get("qty"))
+        if name != "add_to_cart" or self.count_checked or not str(sent).isdecimal():
+            return None
+        said = understand.biggest_count(self.message)
+        return said if said and int(sent) > said else None
 
     async def count_llm_call(self) -> None:
         if not await self.db(accounts.count_llm_call, self.settings.llm_calls_per_day):

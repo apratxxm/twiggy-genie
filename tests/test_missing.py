@@ -312,6 +312,29 @@ def test_a_true_claim_is_left_alone(chat, model):
     assert cards.NOTHING_ADDED not in chat.send("just add a dosa").text
 
 
+def _some(quantity):
+    return say("", ("add_to_cart", {"dish_id": PLAIN, "quantity": quantity}))
+
+
+@pytest.mark.parametrize("message, sent, then, ends", [
+    ("order 10 dosas for the office", 20, 10, 10),  # seen live
+    ("2 dosas each for 5 people", 10, 10, 10),  # the model meant it
+    ("two dosas under 300", 4, 2, 2),
+])  # fmt: skip
+def test_more_than_the_user_said_is_questioned_once(chat, model, message, sent, then, ends):
+    model.then(_some(sent), _some(then), PREVIEW)
+    turn = chat.send(message)
+    assert [e["error_code"] for e in turn.all("tool_end")][:2] == ["CHECK_QUANTITY", None]
+    assert turn.all("confirm")[0]["preview"]["items"][0]["quantity"] == ends
+
+
+@pytest.mark.parametrize("message, sent", [("order 10 dosas", 10), ("dosas for the team", 6), ("25 dosas", 20), ("a good one for us", 3)])
+def test_an_ordinary_count_is_not_questioned(chat, model, message, sent):
+    model.then(_some(sent), PREVIEW)
+    turn = chat.send(message)
+    assert len(model.requests) == 2 and turn.all("confirm")[0]["preview"]["items"][0]["quantity"] == sent
+
+
 def test_an_empty_answer_is_sent_back_once(chat, model):
     model.then(search(query="biryani"), say(""), say("There is no biryani in your city."))
     turn = chat.send("biryani please")
