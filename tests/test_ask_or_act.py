@@ -1,4 +1,4 @@
-"""The two judgement calls in twiggy/ask_or_act.py, which is written by hand. Plain cases."""
+"""The two judgement calls in twiggy/ask_or_act.py, plain cases and the ones that are easy to get wrong."""
 
 import json
 from pathlib import Path
@@ -47,3 +47,39 @@ def test_clear_yes(text):
 ])  # fmt: skip
 def test_not_a_clear_yes(text):
     assert not is_clear_yes(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", "   ", "I\u2019m hungry", "I want some food please", "mujhe bhook lagi hai", "khana chahiye", "surprise me",
+    "make it 2", "2 more", "anything good",
+])  # fmt: skip
+def test_ask_when_every_word_says_nothing(text):
+    assert should_ask(text, has_context=False)
+    assert not should_ask(text, has_context=True)
+
+
+@pytest.mark.parametrize("text", [
+    "momos", "I want lunch", "kuch tikha", "300 ke andar", "what's in my cart", "did it go through?", "jaldi",
+    "order from Spice House 7", "get me Zorblax", "\u092c\u093f\u0930\u092f\u093e\u0928\u0940",
+])  # fmt: skip
+def test_a_word_that_could_be_food_is_enough(text):
+    assert not should_ask(text, has_context=False)
+
+
+@pytest.mark.parametrize("text", [
+    "ok place it, thanks", "haan kar do", "YES!!", "yes yes", "ji haan ji", "theek hai, order kar do",
+])  # fmt: skip
+def test_yes_words_combine(text):
+    assert is_clear_yes(text)
+
+
+@pytest.mark.parametrize("text", [
+    "ok \U0001f44e", "yes 2", "ha ha", "please", "thanks", "place", "order", "yes and add a coke", "don't do it",
+    "ok no", "no ok", "I think so", "yes I am vegetarian", "ok baad mein", "mat kar do", "ok \u0928\u0939\u0940\u0902",
+])  # fmt: skip
+def test_anything_extra_is_not_a_yes(text):
+    assert not is_clear_yes(text)
+
+
+def test_a_long_message_is_answered_at_once():
+    assert not is_clear_yes("haan ji " * 5000 + "no")

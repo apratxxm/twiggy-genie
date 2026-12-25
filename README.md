@@ -113,7 +113,7 @@ The contest asks for this. The project was built with Claude Code (Claude Opus, 
 
 | Part | Who wrote it |
 |---|---|
-| `twiggy/rules.py`, `twiggy/confirm.py`, `twiggy/ask_or_act.py` | The author, by hand, against written specs and tests |
-| Those specs and tests | AI |
+| `twiggy/rules.py`, `twiggy/confirm.py`, `twiggy/ask_or_act.py` | AI, directed by the author |
+| Tests | AI |
 | Backend, MCP server, chat agent, web app, evals, deploy setup, docs | AI, directed by the author |
 | Reviews of the design and code | Separate AI reviewers, whose findings were fixed before merging |

@@ -41,7 +41,7 @@ def fast_passwords(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fake_rules(monkeypatch):
-    """FAKE rules, only for these tests. twiggy/rules.py is written by hand and tested on its own.
+    """FAKE rules, only for these tests. twiggy/rules.py is tested on its own.
 
     No aliases, plurals or fish handling: just enough to see that the services call the rules.
     """
@@ -77,7 +77,7 @@ def fake_rules(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fake_ask_or_act(monkeypatch):
-    """FAKE ask-or-act, only for tests. twiggy/ask_or_act.py is written by hand and tested on its own."""
+    """FAKE ask-or-act, only for tests. twiggy/ask_or_act.py is tested on its own."""
     monkeypatch.setattr(ask_or_act, "should_ask", lambda message, has_context: (
         not has_context and message.lower() in ("something nice", "make it two")
     ))

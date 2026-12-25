@@ -1,4 +1,3 @@
-# Tests for twiggy/rules.py and twiggy/confirm.py fail until those are written. That is on purpose.
 name: CI
 
 on:

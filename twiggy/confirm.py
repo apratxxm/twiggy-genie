@@ -1,6 +1,6 @@
 """The confirmation step: nothing is ordered without a preview the user agreed to.
 
-Written by hand. Spec: docs/DESIGN.md, "Confirmation". Tests: tests/test_confirm.py.
+Spec: docs/DESIGN.md, "Confirmation". Tests: tests/test_confirm.py.
 
 Both functions run inside the caller's transaction. Returning commits it; raising
 ServiceError(code, message, status) rolls all of it back. Don't commit here.
@@ -12,7 +12,13 @@ Useful pieces:
     models: User, Confirmation, Order
 """
 
+from sqlalchemy import select, update
+
+from twiggy.db import utcnow
+from twiggy.errors import ServiceError
+from twiggy.models import Confirmation, Order, User
 from twiggy.schemas import PlaceResult, Preview
+from twiggy.services import carts, checkout
 
 
 def preview_order(session, user_id: int, avoid_allergens: list[str]) -> Preview:
@@ -24,7 +30,19 @@ def preview_order(session, user_id: int, avoid_allergens: list[str]) -> Preview:
     4. Build the snapshot and store a stage 1 confirmation for the current cart version.
     5. Return the preview.
     """
-    raise NotImplementedError
+    cart = carts.lock_cart(session, user_id)
+    carts.merge_allergens(cart, avoid_allergens)
+    user = session.get(User, user_id)
+    _refuse_problems(session, user)
+    snapshot = checkout.build_snapshot(session, user, cart)
+    confirmation = checkout.new_confirmation(session, user_id, cart.version, snapshot)
+    return checkout.preview_out(session, confirmation)
+
+
+def _refuse_problems(session, user: User) -> None:
+    problems = checkout.recheck_cart(session, user)
+    if problems:
+        raise problems[0]
 
 
 def place_order(session, user_id: int, confirmation_id: str) -> PlaceResult:
@@ -53,4 +71,61 @@ def place_order(session, user_id: int, confirmation_id: str) -> PlaceResult:
     6. Otherwise insert the order, empty the cart (which bumps the version) and return
        status "placed" with order_id, reasons and total.
     """
-    raise NotImplementedError
+    cart = carts.lock_cart(session, user_id)
+
+    # 1. Is it theirs, and has it been spent?
+    confirmation = session.get(Confirmation, confirmation_id)
+    if confirmation is None or confirmation.user_id != user_id:
+        raise ServiceError("CONFIRMATION_NOT_FOUND", "No such confirmation. Call preview_order to get one.", 404)
+    order_id = session.scalar(select(Order.id).where(Order.confirmation_id == confirmation_id))
+    if order_id:
+        raise ServiceError("CONFIRMATION_USED", f"This was already ordered: order_id {order_id}.", 409)
+    if confirmation.used_at is not None:
+        raise _spent()
+
+    # 2. Is it still about this cart?
+    if confirmation.expires_at <= utcnow():
+        raise ServiceError("CONFIRMATION_EXPIRED", "This preview has expired. Call preview_order again.", 409)
+    if confirmation.cart_version != cart.version:
+        raise ServiceError("CART_CHANGED", "The cart changed after this preview. Call preview_order again.", 409)
+
+    # 3. Do the rules still allow it, and is it still exactly what the user saw?
+    user = session.get(User, user_id)
+    _refuse_problems(session, user)
+    if checkout.build_snapshot(session, user, cart) != confirmation.snapshot:
+        raise ServiceError(
+            "PREVIEW_OUTDATED",
+            "Something in the order changed after this preview, such as a price or the address. "
+            "Call preview_order again and show the user the new one.",
+            409,
+        )
+
+    # 4. Spend it. The database decides who wins, even if two requests got this far.
+    now = utcnow()
+    spent = session.execute(
+        update(Confirmation)
+        .where(Confirmation.id == confirmation_id, Confirmation.used_at.is_(None), Confirmation.expires_at > now)
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if spent.rowcount != 1:
+        raise _spent()
+
+    # 5. The first of two yeses: hand out the second id and leave the cart alone.
+    reasons = confirmation.snapshot["reasons"]
+    if reasons and confirmation.stage == 1:
+        second = checkout.new_confirmation(session, user_id, cart.version, confirmation.snapshot, stage=2)
+        return PlaceResult(
+            status="needs_second_confirmation", confirmation_id=second.id, reasons=reasons, total=second.total
+        )
+
+    # 6. Order it.
+    order = checkout.insert_order(session, user, confirmation)
+    carts.empty_cart(session, cart)
+    return PlaceResult(status="placed", order_id=order.id, reasons=reasons, total=order.total)
+
+
+def _spent() -> ServiceError:
+    return ServiceError(
+        "CONFIRMATION_USED", "This confirmation id was already used. Call preview_order again for a new one.", 409
+    )

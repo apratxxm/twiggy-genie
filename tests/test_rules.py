@@ -38,6 +38,7 @@ def check(name, diet="nonveg", allergens=avoid()):
     (["Tree  Nut"], {"tree_nut"}),
     (["Cashew-Nuts"], {"tree_nut"}),
     (["peanut allergy"], {"peanut"}),
+    (["peanut allergies", "Tree-Nuts Allergy"], {"peanut", "tree_nut"}),
     (["Dairy Products"], {"dairy"}),
     (["curd", "tofu"], {"dairy", "soy"}),
     (["treenuts", "soya beans"], {"tree_nut", "soy"}),

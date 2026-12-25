@@ -153,4 +153,4 @@ Next.js with the TypeScript SDK: smoother chat tooling on Vercel. Rejected becau
 
 ## Who writes what
 
-Apratim writes `rules.py`, `confirm.py` and `ask_or_act.py` against specs and tests. The rest is AI-assisted and declared in the README's AI usage log, which the contest requires.
+The code, specs and tests are written by AI, directed by Apratim. The README's AI usage log, which the contest requires, declares it.
