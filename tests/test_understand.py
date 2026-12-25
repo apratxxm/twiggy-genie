@@ -342,3 +342,26 @@ def test_a_repeated_word_is_read_quickly(text):
     start = time.perf_counter()
     understand.allergens(text), understand.veg_only(text), understand.price_cap(text)
     assert time.perf_counter() - start < 1  # about 0.1 s here
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("allergic to milk (and egg)", ["dairy", "egg"]),
+    ("allergic to milk (dairy), egg", ["dairy", "egg"]),
+    ("allergic to milk as well as egg", ["dairy", "egg"]),
+    ("allergic to milk... and egg", ["dairy", "egg"]),
+    ("allergic to milk. Egg too", ["dairy", "egg"]),
+    ("milk allergy. Also egg", ["dairy", "egg"]),
+    ("milk allergy, and egg too", ["dairy", "egg"]),
+    ("allergic to mustard and sesame seeds", ["mustard", "sesame"]),
+    ("allergic to \u2014 milk, and to egg", ["dairy", "egg"]),
+    ("allergic to milk. Dosa too please", ["dairy"]),
+    ("allergic to milk (badly). Dosa please", ["dairy"]),
+    ("I have a milk allergy and want dosa", ["dairy"]),
+])  # fmt: skip
+def test_looser_ways_to_add_one_more_allergy(text, expected):
+    assert sorted(understand.allergens(text)) == expected
+
+
+@pytest.mark.parametrize("text", ["no chicken + fish", "no chicken | fish", "no chicken, fish"])
+def test_refused_meat_in_any_kind_of_list_is_not_a_request_for_meat(text):
+    assert understand.veg_only(text) is not False

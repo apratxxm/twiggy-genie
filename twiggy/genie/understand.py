@@ -124,7 +124,7 @@ DISH = re.compile(r" (?:bhaji|bhature|biryani|bowl|brownie|burger|chaat|(?<=butt
 STRICT = re.compile(r"all?erg|intoleran|\b(?:eat|eating|have|tolerate|digest|consume|touch)$")
 ALLERGY = re.compile(r"all?erg|intoleran")
 # Two words that can follow "allergic to milk and" without being a food.
-NOT_AN_ALLERGY = set("vegetarian vegan jain hungry diabetic lactose starving also plus".split())
+NOT_AN_ALLERGY = set("vegetarian vegan jain hungry diabetic lactose starving also plus badly severely severe seriously serious highly really mildly mild".split())
 OR = re.compile(r"\s*(?:,\s*)?(?:\b(?:or|nor|ya)\b|/)")
 MAX_LISTED = 25  # words, so that a long message stays quick to read
 
@@ -217,13 +217,22 @@ def _ordered(names: list[str]) -> list[str]:
     return sorted(unique, key=lambda name: name not in KNOWN)[:MAX_ALLERGENS]
 
 
+# "Nut allergy. Also egg."
+MORE_AFTER = re.compile(r"\b(all?erg(?:y|ies))\s*[.,]?\s*(?:(?:and|also|aur|plus)\b[\s,]*)+([a-z_']+)(?=\s*(?:$|[.,;!?]|too\b))", re.IGNORECASE)
+
+
 def _one_list(text: str) -> str:
     """Other ways to write a list become commas: "milk + egg". A dash or a semicolon may also start the
     order itself ("no peanuts; egg biryani"), so those count only when an allergy is mentioned."""
     text = re.sub(r"[+|\\•·]", ",", re.sub(r"[\u2010\u2011]", " ", text))
     if ALLERGY.search(text.lower()) or re.search(r"\bno\s+\w+[\u2012-\u2015\u2212]\w+", text.lower()):
+        text = re.sub(r"\.{2,}|…|[()\[\]]|\b(?:as well as|along with|together with)\b", ",", text, flags=re.IGNORECASE)
+        text = MORE_AFTER.sub(lambda m: f"{m[1]} to {m[2]}" if _lookup(m[2].lower()) else m[0], text)
+        text = re.sub(r"\bseeds?\b", " ", text, flags=re.IGNORECASE)
+        text = re.sub(r"[.;](?=\s*[a-z_']+ (?:too|also|as well)\b)", ",", text, flags=re.IGNORECASE)
         text = re.sub(r"[;\u2012-\u2015\u2212]|\.\s*(?=(?:and|also|aur|plus)\b)", ",", text, flags=re.IGNORECASE)
         text = re.sub(r",(?!\s*and\s+(?:also\s+)?to\b)\s*(?:(?:and|also|aur|plus)\b[\s,]*)+", ", ", text, flags=re.IGNORECASE)
+        text = re.sub(r"\b(all?ergic to|all?erg(?:y|ies) to)\s*[:,][\s,]*", r"\1 ", text, flags=re.IGNORECASE)
     return re.sub(r",[\s,]*(?=,)", "", text)
 
 
@@ -308,7 +317,7 @@ def _food_or_meat(word: str) -> tuple[str, ...]:
 
 def veg_only(text: str) -> bool | None:
     """True: veg only from now on. False: it no longer applies. None: nothing said about it."""
-    text = _normalise(text)
+    text = _normalise(_one_list(text))
     text = re.sub(r"\bnon ?veg(?:etarian)?\b", "nonveg", text)
     off = re.search(VEG_OFF.replace(r"|\bnonveg\b", ""), text)
     if off and not re.search(NO_NONVEG, text):

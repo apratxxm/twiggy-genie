@@ -246,6 +246,58 @@ def test_a_refused_card_is_never_silent(chat, model, monkeypatch):
     assert not turn.all("confirm") and "address" in turn.text.lower()
 
 
+CLAIM = "Spice House 7 is not available, so I've picked Plain Dosa for you instead."
+
+
+def test_a_dish_the_model_only_says_it_picked_gets_added(chat, model):
+    model.then(search(query="dosa"), say(CLAIM), ADD, PREVIEW)
+    turn = chat.send("get me a dosa")
+    assert model.bodies[2]["messages"][-1]["content"] == genie_turn.NOT_DONE
+    assert turn.all("confirm") and cards.NOTHING_ADDED not in turn.text
+
+
+@pytest.mark.parametrize("claim", [CLAIM, "I added Bhel Puri from Dosa Cafe 8 instead.", "Your order has been placed.",
+                                   "I have just added a dosa. Anything else?"])  # fmt: skip
+def test_a_claim_nothing_backs_is_corrected(chat, model, db, claim):
+    model.then(search(query="dosa"), say(claim), say(claim))
+    turn = chat.send("get me a dosa")
+    assert turn.text.endswith(cards.NOTHING_ADDED) and len(model.requests) == 3
+    assert chat.read()["messages"][-1]["text"] == turn.text
+    assert db(select(func.count()).select_from(Order)) == 0
+
+
+def test_a_claim_taken_back_needs_no_correction(chat, model):
+    model.then(search(query="dosa"), say(CLAIM), say("Nothing was added. Plain Dosa is ₹80."))
+    assert cards.NOTHING_ADDED not in chat.send("what dosas are there").text
+
+
+def test_a_claim_is_corrected_when_the_model_goes_away(chat, model, monkeypatch):
+    ask = genie_turn.Turn.ask_model
+
+    async def once(self, messages, *rest):
+        if self.claimed:
+            raise LLMUnavailable
+        return await ask(self, messages, *rest)
+
+    monkeypatch.setattr(genie_turn.Turn, "ask_model", once)
+    model.then(search(query="dosa"), say(CLAIM))
+    turn = chat.send("get me a dosa")
+    assert turn.text.endswith(cards.NOTHING_ADDED) and turn.errors == ["LLM_UNAVAILABLE"]
+
+
+@pytest.mark.parametrize("text", ["I haven't added anything yet.", "I have not ordered it.", "I've picked two you may like. Add one?",
+                                  "I can add it if you like.", "Dosas start at ₹80."])  # fmt: skip
+def test_what_is_no_claim(chat, model, text):
+    model.then(search(query="dosa"), say(text))
+    turn = chat.send("what dosas are there")
+    assert turn.text == text and len(model.requests) == 2
+
+
+def test_a_true_claim_is_left_alone(chat, model):
+    model.then(search(query="dosa"), ADD, say("I've added a Plain Dosa."))
+    assert cards.NOTHING_ADDED not in chat.send("just add a dosa").text
+
+
 def test_an_empty_answer_is_sent_back_once(chat, model):
     model.then(search(query="biryani"), say(""), say("There is no biryani in your city."))
     turn = chat.send("biryani please")

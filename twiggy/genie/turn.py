@@ -43,6 +43,21 @@ CARRY_ON = (
     "(App note: you said what you would do next, but made no tool call for it, so that step was not done. "
     "Do it now, or ask the user one question if you can't.)"
 )
+# "I added Bhel Puri instead" with no change to the cart behind it. "I've picked" may be a suggestion, so
+# it doesn't count next to a question.
+CLAIMS_DONE = re.compile(
+    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|went ahead and))* (?:added|ordered|placed)\b|"
+    r"\b(?:has|have) (?:now |just )?been (?:added|ordered|placed)\b|\bin your cart now\b|\bis now in your cart\b",
+    re.IGNORECASE,
+)
+CLAIMS_PICK = re.compile(
+    r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|went ahead and))* (?:picked|chose|chosen|selected)\b", re.IGNORECASE
+)
+NOT_DONE = (
+    "(App note: you told the user something was picked, added or ordered, but the cart was not changed in this turn. "
+    "If they asked you to order, add that dish now if it keeps every limit, then call preview_order. "
+    "If not, say plainly that nothing was added.)"
+)
 SAID_NOTHING = (
     "(App note: your answer was empty, so the user sees nothing. Say in plain words what you found or what "
     "isn't available, and what they could have instead.)"
@@ -98,6 +113,7 @@ class Turn:
         self.record: dict = {}
         self.asked_for: list[tuple[str, ...]] = []  # named by the user, and missing from a search
         self.added = False  # a dish went into the cart this turn
+        self.claimed = False  # its last answer says something was added, and nothing was
         self.in_cart: list[dict] = []  # its lines, after the last change
         self.words = ""  # what the user said, with the message a question of ours was about
         self.last_reply = ""
@@ -311,8 +327,10 @@ class Turn:
             await self.model_steps(tools, messages, definitions, offered)
         except (TurnLimit, LLMUnavailable, LLMLimit):
             await self.tell_missing(tools, profile.city)
+            self.correct_claim()
             raise
         await self.tell_missing(tools, profile.city)
+        self.correct_claim()
         if not self.text.strip() and self.state.pending is None and not ({"cart", "order"} & self.record.keys()):
             self.say(cards.NO_ANSWER)
         elif not self.text.strip() and self.refusal and self.record.get("card") != "shown":
@@ -326,6 +344,7 @@ class Turn:
         while True:
             reply = await self.ask_model(messages, definitions, deadline)
             if not reply.tool_calls:
+                self.claimed = self.claims_a_change(reply.text)
                 # Smaller models stop halfway. Each case below happens at most once a turn.
                 if to_preview and not previewed:
                     previewed = True
@@ -338,6 +357,8 @@ class Turn:
                     note = f"(App note: preview_order was refused. Tell the user why. {_for_model(result)})"
                 elif not reminded and not out_of_calls and PROMISE.search(reply.text) and not WAITS_FOR_USER.search(reply.text):
                     reminded, note = True, CARRY_ON
+                elif not reminded and not out_of_calls and self.claimed:
+                    reminded, note = True, NOT_DONE
                 elif not reminded and not self.text.strip():
                     reminded, note = True, SAID_NOTHING
                 else:
@@ -392,6 +413,16 @@ class Turn:
             elif (misses >= MISSES_BEFORE_NOTE or lookups >= LOOKUPS_BEFORE_NOTE) and not enough and not to_preview:
                 enough = True
                 messages.append({"role": "user", "content": ENOUGH_LOOKING})
+
+    def claims_a_change(self, text: str) -> bool:
+        """The model says it picked, added or ordered something, and nothing in this turn did."""
+        if {"cart", "order", "card"} & self.record.keys():
+            return False
+        return bool(CLAIMS_DONE.search(text) or ("?" not in text and CLAIMS_PICK.search(text)))
+
+    def correct_claim(self) -> None:
+        if self.claimed and not ({"cart", "order", "card"} & self.record.keys()):
+            self.say(f"\n{cards.NOTHING_ADDED}")
 
     def note_missing(self, name: str, arguments: dict | None, result: Result) -> bool:
         """Whether this lookup came back without what it was for. Keeps what the user named, if it
