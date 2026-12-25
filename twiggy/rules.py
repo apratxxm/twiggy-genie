@@ -55,7 +55,7 @@ def normalise_allergens(names: list[str]) -> Allergens:
     unverified: set[str] = set()
     for typed in names:
         text = re.sub(r"['\u2019]", "", typed.lower())
-        for part in re.split(r"[,;/&+|\n\r.]|\s-+\s|\band\b|\bor\b|\baur\b", text.replace("_", " ")):
+        for part in re.split(r"[,;/&+|\\\n\r.\u2013\u2014]|\s-+\s|\band\b|\bor\b|\baur\b", text.replace("_", " ")):
             words = re.sub(r"[-:!?*\"()\[\]]", " ", part).split()
             words = [word for word in words if word not in FILLER]
             if words == ["peanut", "butter"]:  # not dairy. In a longer list, butter may be its own item.

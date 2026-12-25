@@ -9,10 +9,13 @@ from sqlalchemy import func, select
 
 from twiggy.genie import cards, missing
 from twiggy.genie import turn as genie_turn
+from twiggy.genie.events import LLMLimit, LLMUnavailable
+from twiggy.genie.tools import Result
 from twiggy.models import Order
 
 from fake_model import Chat, app, db, limits, model, say  # noqa: F401 (fixtures)
 from shop import PLAIN
+from test_catalogue import DISHES, RESTAURANTS
 
 NOTE = "I couldn't find"
 
@@ -38,7 +41,7 @@ def test_a_silent_swap_is_said_before_the_card(chat, model, db):
     model.then(search(query="chicken biryani"), search(query="dosa"), ADD, PREVIEW)
     turn = chat.send("two chicken biryanis for the office")
     assert "“chicken biryanis”" in turn.text and NOTE in turn.text and "Bengaluru" in turn.text
-    assert "I picked something else" in turn.text and "?" not in turn.text
+    assert "The card shows what I picked" in turn.text and "?" not in turn.text
     assert turn.names.index("text") < turn.names.index("confirm")
     assert db(select(func.count()).select_from(Order)) == 0
     assert chat.read()["messages"][-1]["text"] == turn.text
@@ -71,24 +74,30 @@ def test_it_is_not_said_twice(chat, model):
 def test_the_users_own_price_is_part_of_the_check(chat, model):
     model.then(search(query="dosa", max_price=5), say("Tell me more."))
     text = chat.send("a dosa under 5 rupees").text
-    assert "for ₹5 or less" in text and "picked something else" not in text
+    assert "for ₹5 or less" in text and "The card" not in text
 
 
 def test_an_allergy_can_be_why(chat, model):
     chat.client.patch("/api/profile", json={"diet": "veg", "allergens": ["dairy", "gluten", "tree_nut", "soy"]})
     model.then(search(query="paneer"), say("How about a dosa?"))
-    assert "“paneer” that fits your diet and allergies" in chat.send("paneer please").text
+    assert "named “paneer” that fits your diet and allergies" in chat.send("paneer please").text
 
 
 # ---- it stops searching in time
 
 
 def test_the_model_is_told_to_stop_searching_once(chat, model):
-    model.then(*[search(query=word) for word in ("biryani", "pulao", "rice bowl", "thali")], ADD, PREVIEW)
+    model.then(*[search(query=word) for word in ("biryani", "pulao", "thali")], ADD, PREVIEW)
     turn = chat.send("biryani please")
     notes = [m for m in model.bodies[-1]["messages"] if m["content"] == genie_turn.ENOUGH_LOOKING]
     assert len(notes) == 1 and turn.one("confirm") and not turn.errors
-    assert model.bodies[3]["messages"][-1]["role"] == "tool"  # not before the fourth
+    assert model.bodies[2]["messages"][-1]["role"] == "tool"  # not before the third
+
+
+def test_searches_that_find_things_are_not_cut_short(chat, model):
+    model.then(*[search(query=word) for word in ("dosa", "idli", "vada", "paneer", "paratha")], say("Dosa or idli."))
+    assert chat.send("compare dosa, idli, vada, paneer and paratha").text == "Dosa or idli."
+    assert not any(m["content"] == genie_turn.ENOUGH_LOOKING for m in model.bodies[-1]["messages"])
 
 
 @pytest.mark.parametrize("limits", [{"turn_tool_calls": 3}])
@@ -117,6 +126,70 @@ def test_a_model_that_never_stops_still_ends_but_not_in_silence(chat, model):
     turn = chat.send("biryani please")
     assert turn.errors == ["TURN_LIMIT"] and "“biryani”" in turn.text
     assert len(model.requests) == 4 and len(turn.all("tool_start")) == 2
+
+
+@pytest.mark.parametrize("limits", [{"turn_tool_calls": 2}])
+def test_a_refused_card_at_the_limit_is_explained(chat, model, monkeypatch):
+    async def refuse(self, tools):
+        return Result(False, code="ADDRESS_REQUIRED", message="Add an address first.")
+
+    monkeypatch.setattr(genie_turn.Turn, "preview_by_code", refuse)
+    model.then(ADD, say("", ("view_cart", {})), say("", ("view_cart", {})), say("Please add your address."))
+    turn = chat.send("lunch please")
+    assert not turn.errors and turn.text == "Please add your address."
+    assert "ADDRESS_REQUIRED" in model.bodies[-1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("limits", [{"turn_tool_calls": 1}])
+def test_a_promise_with_no_calls_left_is_the_last_word(chat, model):
+    model.then(search(query="dosa"), search(query="idli"), say("Let me check the menu."))
+    turn = chat.send("what is there")
+    assert not turn.errors and turn.text == "Let me check the menu." and len(model.requests) == 3
+
+
+@pytest.mark.parametrize("error, code", [(LLMUnavailable, "LLM_UNAVAILABLE"), (LLMLimit, "LLM_LIMIT")])
+def test_a_swap_is_said_even_if_the_model_goes_away(chat, model, monkeypatch, error, code):
+    ask = genie_turn.Turn.ask_model
+
+    async def once(self, messages, *rest):
+        if self.added:
+            raise error
+        return await ask(self, messages, *rest)
+
+    monkeypatch.setattr(genie_turn.Turn, "ask_model", once)
+    model.then(search(query="biryani"), ADD)
+    turn = chat.send("biryani please")
+    assert NOTE in turn.text and turn.errors == [code]
+
+
+# ---- what they did get
+
+
+def _add(name):
+    dish = next(d for d in DISHES.values() if d["name"] == name and RESTAURANTS[d["restaurant_id"]]["city"] == "Bengaluru"
+                and RESTAURANTS[d["restaurant_id"]]["is_open"])  # fmt: skip
+    return say("", ("add_to_cart", {"dish_id": dish["id"]}))
+
+
+@pytest.mark.parametrize("query, message, dish", [
+    ("chilli panner", "one chilli panner please", "Chilli Paneer"),
+    ("veg fried rice", "veg fried rice please", "Schezwan Fried Rice"),
+    ("dosa under 300", "dosa under 300", "Mysore Masala Dosa"),
+    ("something sweet", "something sweet", "Gulab Jamun"),
+    ("kuch meetha", "kuch meetha chahiye", "Gulab Jamun"),
+    ("डोसा", "डोसा chahiye", "Mysore Masala Dosa"),
+])  # fmt: skip
+def test_nothing_is_said_when_they_got_it(chat, model, query, message, dish):
+    model.then(search(query=query), _add(dish), PREVIEW)
+    turn = chat.send(message)
+    assert turn.one("confirm") and turn.text == ""
+
+
+def test_every_name_is_checked_not_only_the_first_two(chat, model):
+    searches = [search(query=q) for q in ("mysor dosa", "chilli panner", "chicken biryani")]
+    model.then(*searches, _add("Chilli Paneer"), _add("Mysore Masala Dosa"), PREVIEW)
+    text = chat.send("mysor dosa, chilli panner and chicken biryani").text
+    assert "“chicken biryani” that fits" in text and "panner" not in text and "mysor" not in text
 
 
 # ---- an empty answer
@@ -159,6 +232,13 @@ def test_a_model_that_stays_silent_after_an_old_card(chat, model):
     ("7", None, "order 7", ()),
     ("soy", None, "I can't eat soy", ()),
     (None, None, "lunch", ()),
+    ("dosa under 300", None, "dosa under 300", ("dosa",)),
+    ("dosa 300 tak", None, "dosa 300 tak", ("dosa",)),
+    ("Spice House 7", None, "Spice House 7 se kuch", ("spice", "house", "7")),
+    ("something sweet", None, "something sweet", ()),
+    ("sweet lassi", None, "a sweet lassi", ("sweet", "lassi")),
+    ("veg biryani", None, "veg biryani", ("biryani",)),
+    ("डोसा", None, "डोसा", ()),
     (5, ["x"], "lunch", ()),
 ])  # fmt: skip
 def test_what_counts_as_asked_for(query, cuisine, message, asked):
@@ -179,6 +259,33 @@ def _found(name, cuisine, *dishes):
     (("chinese", "noodles"), _found("Tadka 1", "Chinese", "Hakka Noodles"), True),
     (("desserts",), _found("Tadka 1", "Desserts", "Kulfi"), True),
     (("biryani",), {"restaurants": []}, False),
+    (("biryani",), _found("Tadka 1", "Biryani", "Chicken Kathi Roll"), False),
 ])  # fmt: skip
 def test_what_counts_as_sold(asked, found, sold):
     assert missing.is_sold(asked, found) is sold
+
+
+@pytest.mark.parametrize("text, said", [
+    ("Sorry, no chicken biryani here.", True),
+    ("I looked for chicken biryani but couldn't find it.", True),
+    ("Chicken biryani isn't available in Bengaluru, so I added a dosa.", True),
+    ("Chicken biryani nahi mila.", True),
+    ("Here is your chicken biryani, not too spicy.", False),
+    ("Here is your chicken biryani, but I couldn't find raita.", False),
+    ("Here is your chicken biryani. The other place is closed.", False),
+    ("I couldn't find a dosa.", False),
+])  # fmt: skip
+def test_what_counts_as_already_said(text, said):
+    assert missing.already_said(("chicken", "biryani"), text) is said
+
+
+@pytest.mark.parametrize("dishes, asked, places, covered", [
+    (["Mysore Masala Dosa", "Idli Sambar"], ("masala", "dosa", "idli"), [], True),
+    (["Mysore Masala Dosa"], ("dosa", "biryani"), [], False),
+    (["Chicken Kathi Roll"], ("chicken", "biryani"), ["Biryani Express 93"], False),
+    (["Masala Dosa"], ("dosa", "house", "41"), ["Dosa House 41"], True),
+    (["Idli"], ("spice", "house", "7"), ["Spice House 17"], False),
+    (["Aloo Tikki"], ("tikka",), [], False),
+])  # fmt: skip
+def test_what_covers_a_request(dishes, asked, places, covered):
+    assert missing.covers(dishes, asked, places) is covered
