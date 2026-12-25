@@ -321,7 +321,13 @@ def _food_or_meat(word: str) -> tuple[str, ...]:
 
 def veg_only(text: str) -> bool | None:
     """True: veg only from now on. False: it no longer applies. None: nothing said about it."""
-    text = _normalise(_one_list(text))
+    # Read as written and as one list; when they differ, the one that keeps meat out wins.
+    readings = {_veg_only(text), _veg_only(_one_list(text))}
+    return True if True in readings else None if None in readings else False
+
+
+def _veg_only(text: str) -> bool | None:
+    text = _normalise(text)
     text = re.sub(r"\bnon ?veg(?:etarian)?\b", "nonveg", text)
     off = re.search(VEG_OFF.replace(r"|\bnonveg\b", ""), text)
     if off and not re.search(NO_NONVEG, text):

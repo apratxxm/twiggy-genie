@@ -258,7 +258,9 @@ def test_a_dish_the_model_only_says_it_picked_gets_added(chat, model):
 
 @pytest.mark.parametrize("claim", [CLAIM, "I added Bhel Puri from Dosa Cafe 8 instead.", "Your order has been placed.",
                                    "I have just added a dosa. Anything else?", "Your order is confirmed.",
-                                   "I've gone ahead and added a dosa.", "Added Plain Dosa to your cart."])  # fmt: skip
+                                   "I've gone ahead and added a dosa.", "Added Plain Dosa to your cart.", "I've put Plain Dosa in your cart.",
+                                   "I've added Plain Dosa with no onion to your cart.",
+                                   "I've added Plain Dosa within your budget to your cart."])  # fmt: skip
 def test_a_claim_nothing_backs_is_corrected(chat, model, db, claim):
     model.then(search(query="dosa"), say(claim), say(claim))
     turn = chat.send("get me a dosa")
@@ -296,7 +298,9 @@ def test_a_claim_is_corrected_when_the_model_goes_away(chat, model, monkeypatch)
 @pytest.mark.parametrize("text", ["I haven't added anything yet.", "I have not ordered it.", "I've picked two you may like. Add one?",
                                   "I can add it if you like.", "Dosas start at ₹80.",
                                   "Nothing has been added to your cart yet.", "Your last order has been placed and is on its way.",
-                                  "I've added your peanut allergy to your limits.", "I've picked out two dosa places for you."])  # fmt: skip
+                                  "I've added your peanut allergy to your limits.", "I've picked out two dosa places for you.",
+                                  "I've put together a few options for you: Plain Dosa and Masala Dosa.",
+                                  "I've put the cheapest ones first for you."])  # fmt: skip
 def test_what_is_no_claim(chat, model, text):
     model.then(search(query="dosa"), say(text))
     turn = chat.send("what dosas are there")

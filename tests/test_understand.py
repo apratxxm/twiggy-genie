@@ -381,3 +381,16 @@ def test_refused_meat_in_any_kind_of_list_is_not_a_request_for_meat(text):
 ])  # fmt: skip
 def test_the_looser_reading_never_hides_the_plain_one(text, at_least):
     assert at_least <= set(understand.allergens(text))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("veg food, not chicken + egg", True),
+    ("veg please - not chicken + egg", True),
+    ("not a fan of chicken + egg", None),
+    ("make sure there isn't any chicken + egg", None),
+    ("chicken + onion nahi chahiye", None),
+    ("no chicken + egg", None),
+    ("want chicken + egg", False),
+])  # fmt: skip
+def test_a_list_of_refused_meat_never_turns_veg_only_off(text, expected):
+    assert understand.veg_only(text) is expected

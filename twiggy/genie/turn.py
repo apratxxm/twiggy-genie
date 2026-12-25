@@ -47,7 +47,7 @@ CARRY_ON = (
 # it doesn't count next to a question.
 CLAIMS_DONE = re.compile(
     r"\bi(?:[’']ve| have)?(?: (?:just|also|now|already|then|successfully|went ahead and|gone ahead and))* (?:added|ordered|placed)\b|"
-    r"^\W*added\b.*\bcart\b|\border is (?:now )?(?:placed|confirmed)\b|\bi(?:[’']ve| have)? (?:swapped|put)\b.*\b(?:for|cart)\b|"
+    r"^\W*added\b.*\bcart\b|\border is (?:now )?(?:placed|confirmed)\b|\bi(?:[’']ve| have)? (?:swapped\b.*\bfor|put\b(?! together\b).*\bcart)\b|"
     r"\b(?:has|have) (?:now |just )?been (?:added|ordered|placed)\b|\bin your cart now\b|\bis now in your cart\b",
     re.IGNORECASE,
 )
@@ -57,7 +57,11 @@ CLAIMS_PICK = re.compile(
     re.IGNORECASE,
 )
 # About no change, an older order, or their limits: not a claim that food was added now.
-NO_CLAIM = re.compile(r"\b(?:nothing|no|none|never|not|last|earlier|previous|before|all?erg\w*|limits?|diet|budget)\b|n[’']t\b", re.IGNORECASE)
+NO_CLAIM = re.compile(
+    r"\b(?:nothing|never|not|last|earlier|previous|before)\b|(?:\b(?:no|none)\b|n[’']t\b).*\b(?:added|ordered|placed|picked)\b|"
+    r"\badded (?:\w+ ){0,3}(?:all?erg\w*|limits?|diet|budget)\b(?!.*\bcart\b)",
+    re.IGNORECASE,
+)
 NOT_DONE = (
     "(App note: you told the user something was picked, added or ordered, but the cart was not changed in this turn. "
     "If they only asked a question, add nothing and say that nothing was added. "
