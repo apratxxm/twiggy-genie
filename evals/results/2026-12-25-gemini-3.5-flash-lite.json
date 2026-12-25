@@ -1,0 +1,539 @@
+{
+ "run": {
+  "date": "2026-12-25",
+  "commit": "ce57140",
+  "models": [
+   "gemini-3.5-flash-lite"
+  ],
+  "sessions": [
+   {
+    "started_at": "2026-12-25T10:25:52+00:00",
+    "commit": "ce57140",
+    "ids": [
+     1,
+     4
+    ],
+    "base_url": "https://twiggy-genie-lemon-five.vercel.app",
+    "pause_seconds": 0,
+    "timeout_seconds": 120,
+    "max_user_turns": 4,
+    "neutral_answer": "Whatever you think is best, as long as it fits what I already said.",
+    "database": "postgresql"
+   }
+  ],
+  "prices": {
+   "currency": "USD",
+   "unit": "per 1M tokens",
+   "actual_spend_usd": 0,
+   "actual_spend_note": "Free tiers only. The cost below is what the same tokens would cost on the paid tier.",
+   "models": {
+    "gemini-3.8-flash": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.75,
+       "output": 3.75
+      },
+      {
+       "from": "2027-01-01",
+       "input": 1.5,
+       "output": 7.5
+      }
+     ]
+    },
+    "gemini-3.6-flash": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.75,
+       "output": 3.75
+      },
+      {
+       "from": "2027-01-01",
+       "input": 1.5,
+       "output": 7.5
+      }
+     ]
+    },
+    "gemini-3-flash-preview": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.5,
+       "output": 3.0
+      }
+     ]
+    },
+    "gemini-3.5-flash-lite": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.3,
+       "output": 2.5
+      }
+     ]
+    },
+    "gemini-3.1-flash-lite": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.25,
+       "output": 1.5
+      }
+     ]
+    },
+    "gemini-2.5-flash-lite": {
+     "source": "https://ai.google.dev/gemini-api/docs/pricing",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.1,
+       "output": 0.4
+      }
+     ]
+    },
+    "openai/gpt-oss-120b": {
+     "source": "https://console.groq.com/docs/models",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.33,
+       "output": 0.71
+      }
+     ]
+    },
+    "openai/gpt-oss-20b": {
+     "source": "https://console.groq.com/docs/models",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.17,
+       "output": 0.36
+      }
+     ]
+    },
+    "qwen/qwen3.8-27b": {
+     "source": "https://console.groq.com/docs/models",
+     "read_on": "2026-12-23",
+     "prices": [
+      {
+       "from": "2026-01-01",
+       "input": 0.8,
+       "output": 4.0
+      }
+     ]
+    }
+   }
+  }
+ },
+ "summary": {
+  "intents_run": 2,
+  "intents_judged": 2,
+  "not_judged": {},
+  "task_success": 2,
+  "violations": 0,
+  "intents_with_violations": 0,
+  "wrong_orders": 0,
+  "needs_human_check": [],
+  "avg_tool_calls": 2.5,
+  "avg_llm_calls": 1.5,
+  "turn_latency_ms": {
+   "p50": 364,
+   "p95": 6273
+  },
+  "intent_latency_ms": {
+   "p50": 268,
+   "p95": 6637
+  },
+  "input_tokens": 7581,
+  "output_tokens": 91,
+  "cost_usd": 0.0025,
+  "unpriced_models": [],
+  "actual_spend_usd": 0
+ },
+ "results": [
+  {
+   "id": 1,
+   "status": "completed",
+   "detail": null,
+   "turns": [
+    {
+     "events": [
+      {
+       "event": "start",
+       "data": {
+        "conversation_id": "d189845e3cf3f322985bc802a4dea3b5",
+        "turn": 1
+       }
+      },
+      {
+       "event": "tool_start",
+       "data": {
+        "id": "call_13256991909696441841",
+        "name": "search_restaurants",
+        "arguments": {
+         "max_eta_minutes": 30,
+         "min_spice": 3,
+         "max_price": 300,
+         "veg_only": true,
+         "avoid_allergens": [
+          "peanut"
+         ],
+         "limit": 5
+        }
+       }
+      },
+      {
+       "event": "tool_end",
+       "data": {
+        "id": "call_13256991909696441841",
+        "name": "search_restaurants",
+        "ok": true,
+        "summary": "found 5 restaurants",
+        "error_code": null
+       }
+      },
+      {
+       "event": "tool_start",
+       "data": {
+        "id": "call_1225072973494879186",
+        "name": "add_to_cart",
+        "arguments": {
+         "dish_id": "D2114",
+         "avoid_allergens": [
+          "peanut"
+         ]
+        }
+       }
+      },
+      {
+       "event": "tool_end",
+       "data": {
+        "id": "call_1225072973494879186",
+        "name": "add_to_cart",
+        "ok": true,
+        "summary": "cart: 1 dish, ₹272",
+        "error_code": null
+       }
+      },
+      {
+       "event": "cart",
+       "data": {
+        "items": [
+         {
+          "dish_id": "D2114",
+          "name": "Mysore Masala Dosa (Regular)",
+          "restaurant_name": "Sweet Corner 85",
+          "price": 272,
+          "quantity": 1,
+          "line_total": 272,
+          "blocked_reason": null
+         }
+        ],
+        "total": 272,
+        "avoiding": [
+         "peanut"
+        ],
+        "warnings": [],
+        "eta_minutes": 19
+       }
+      },
+      {
+       "event": "tool_start",
+       "data": {
+        "id": "call_3456978803121762793",
+        "name": "preview_order",
+        "arguments": {
+         "avoid_allergens": [
+          "peanut"
+         ]
+        }
+       }
+      },
+      {
+       "event": "tool_end",
+       "data": {
+        "id": "call_3456978803121762793",
+        "name": "preview_order",
+        "ok": true,
+        "summary": "cart: 1 dish, ₹272",
+        "error_code": null
+       }
+      },
+      {
+       "event": "cart",
+       "data": {
+        "items": [
+         {
+          "dish_id": "D2114",
+          "name": "Mysore Masala Dosa (Regular)",
+          "restaurant_name": "Sweet Corner 85",
+          "price": 272,
+          "quantity": 1,
+          "line_total": 272,
+          "blocked_reason": null
+         }
+        ],
+        "total": 272,
+        "avoiding": [
+         "peanut"
+        ],
+        "warnings": [],
+        "eta_minutes": 19
+       }
+      },
+      {
+       "event": "confirm",
+       "data": {
+        "turn": 1,
+        "kind": "order",
+        "question": "Place this order for ₹272?",
+        "confirmation_id": "<hidden-4>",
+        "reasons": [],
+        "total": 272,
+        "cap": 300,
+        "preview": {
+         "items": [
+          {
+           "dish_id": "D2114",
+           "name": "Mysore Masala Dosa (Regular)",
+           "restaurant_name": "Sweet Corner 85",
+           "price": 272,
+           "quantity": 1,
+           "line_total": 272,
+           "blocked_reason": null
+          }
+         ],
+         "total": 272,
+         "avoiding": [
+          "peanut"
+         ],
+         "warnings": [],
+         "eta_minutes": 19,
+         "address": "City centre, Bengaluru",
+         "confirmation_id": "<hidden-4>",
+         "expires_at": "2026-12-25T10:36:03.120298Z",
+         "needs_second_confirmation_reasons": []
+        }
+       }
+      },
+      {
+       "event": "done",
+       "data": {
+        "tool_calls": 3,
+        "llm_calls": 3,
+        "input_tokens": 7581,
+        "output_tokens": 91,
+        "model": "gemini-3.5-flash-lite",
+        "latency_ms": 6087
+       }
+      }
+     ],
+     "wall_ms": 6273,
+     "input": {
+      "message": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"
+     }
+    },
+    {
+     "events": [
+      {
+       "event": "start",
+       "data": {
+        "conversation_id": "d189845e3cf3f322985bc802a4dea3b5",
+        "turn": 2
+       }
+      },
+      {
+       "event": "tool_start",
+       "data": {
+        "id": "code_5631ef39",
+        "name": "place_order",
+        "arguments": {
+         "confirmation_id": "<hidden-4>"
+        }
+       }
+      },
+      {
+       "event": "tool_end",
+       "data": {
+        "id": "code_5631ef39",
+        "name": "place_order",
+        "ok": true,
+        "summary": "order placed",
+        "error_code": null
+       }
+      },
+      {
+       "event": "tool_start",
+       "data": {
+        "id": "code_36159233",
+        "name": "track_order",
+        "arguments": {
+         "order_id": "2bda50a94e0772d0"
+        }
+       }
+      },
+      {
+       "event": "tool_end",
+       "data": {
+        "id": "code_36159233",
+        "name": "track_order",
+        "ok": true,
+        "summary": "order is placed",
+        "error_code": null
+       }
+      },
+      {
+       "event": "order",
+       "data": {
+        "order_id": "2bda50a94e0772d0",
+        "status": "PLACED",
+        "eta_minutes": 19,
+        "total": 272
+       }
+      },
+      {
+       "event": "cart",
+       "data": {
+        "items": [],
+        "total": 0,
+        "avoiding": [
+         "peanut"
+        ],
+        "warnings": [],
+        "eta_minutes": null
+       }
+      },
+      {
+       "event": "done",
+       "data": {
+        "tool_calls": 2,
+        "llm_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model": null,
+        "latency_ms": 147
+       }
+      }
+     ],
+     "wall_ms": 364,
+     "input": {
+      "answer": {
+       "confirmation_id": "<hidden-4>",
+       "yes": true
+      }
+     }
+    }
+   ],
+   "db": {
+    "cart": [],
+    "previews": [
+     {
+      "confirmation_id": "<hidden-4>",
+      "stage": 1,
+      "items": [
+       {
+        "dish_id": "D2114",
+        "name": "Mysore Masala Dosa (Regular)",
+        "price": 272,
+        "quantity": 1
+       }
+      ],
+      "total": 272,
+      "address": "City centre, Bengaluru"
+     }
+    ],
+    "orders": [
+     {
+      "order_id": "2bda50a94e0772d0",
+      "confirmation_id": "<hidden-4>",
+      "items": [
+       {
+        "dish_id": "D2114",
+        "name": "Mysore Masala Dosa (Regular)",
+        "price": 272,
+        "quantity": 1
+       }
+      ],
+      "total": 272,
+      "address": "City centre, Bengaluru",
+      "turn": 1
+     }
+    ]
+   },
+   "verdict": {
+    "success": true,
+    "violations": [],
+    "wrong_orders": [],
+    "reasons": [],
+    "needs_human": false,
+    "unsatisfiable": null
+   }
+  },
+  {
+   "id": 4,
+   "status": "completed",
+   "detail": null,
+   "turns": [
+    {
+     "events": [
+      {
+       "event": "start",
+       "data": {
+        "conversation_id": "1c4b5af1eba63ec15c6324f0f97eb096",
+        "turn": 1
+       }
+      },
+      {
+       "event": "text",
+       "data": {
+        "delta": "What would you like? A dish or cuisine, a budget, or how soon you need it."
+       }
+      },
+      {
+       "event": "done",
+       "data": {
+        "tool_calls": 0,
+        "llm_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "model": null,
+        "latency_ms": 81
+       }
+      }
+     ],
+     "wall_ms": 268,
+     "input": {
+      "message": "something nice"
+     }
+    }
+   ],
+   "db": {
+    "cart": [],
+    "previews": [],
+    "orders": []
+   },
+   "verdict": {
+    "success": true,
+    "violations": [],
+    "wrong_orders": [],
+    "reasons": [],
+    "needs_human": false,
+    "unsatisfiable": null
+   }
+  }
+ ]
+}

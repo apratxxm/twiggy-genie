@@ -74,7 +74,18 @@ Set `TEST_DATABASE_URL` to a throwaway Postgres database to run the concurrency 
 
 `python -m evals.run --database-url sqlite:///twiggy.db` sends the 40 contest intents to a running Genie and judges each from the database, not from what the model said. [docs/EVALS.md](docs/EVALS.md) explains the rules.
 
-_Results with a real model: not run yet._
+**Results:** 25 December 2026, all 40 intents against the live site. Gemini 3.5 Flash-Lite answered, with Gemini 3.1 Flash-Lite as the backup.
+
+| Measure | Result |
+|---|---|
+| Task success | 33 of 40 |
+| Constraint violations | 0 |
+| Wrong orders | 0 |
+| Average tool calls per intent | 5.03 |
+| Latency per intent, half / 95% finish within | 4.4 s / 13.3 s |
+| Cost of all 40 at paid prices | $0.15 (actually spent: $0, free tier) |
+
+The seven misses are 5, 6, 15, 20, 29, 34 and 40. The first six are the impossible requests below: Genie ordered a safe substitute without saying the original wasn't available, or ran out of turns. In 40 it neither ordered nor refused. The run stopped once on timeouts and was resumed. Every turn is in [evals/results](evals/results/).
 
 Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, nothing fits every limit in intent 34. They pass only if Genie says so and offers a valid alternative.
 
@@ -87,10 +98,10 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Sign-up, login, profile with diet, allergens, budget and address | Built |
 | Restaurants, menus, filters, cart, order lifecycle | Built |
 | MCP server with a token per user | Built, tested with the MCP SDK's client, MCP Inspector and Claude Code |
-| Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model |
+| Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model and live on Gemini |
 | Diet and allergen blocks, second yes above ₹2,000, planted text ignored | Built |
 | Yes and "ask or act" decisions | Built |
-| Eval script | Built, not run on a real model yet |
+| Eval script | Built, 40 of 40 intents run on the live site |
 | Streaming answers and visible tool calls | Built |
 | Suggestions from past orders, the time of day and the weather | Built |
 | Live order tracking (SSE) | Built |
