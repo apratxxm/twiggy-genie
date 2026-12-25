@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from twiggy.genie import cards, missing
 from twiggy.genie import turn as genie_turn
-from twiggy.genie.events import LLMLimit, LLMUnavailable
+from twiggy.genie.events import LLMLimit, LLMUnavailable, ToolsUnavailable
 from twiggy.genie.tools import Result
 from twiggy.models import Order
 
@@ -176,6 +176,8 @@ def _add(name):
     ("veg fried rice", "veg fried rice please", "Schezwan Fried Rice"),
     ("dosa under 300", "dosa under 300", "Mysore Masala Dosa"),
     ("something sweet", "something sweet", "Gulab Jamun"),
+    ("hot vada", "Rainy day. Get me a hot vada", "Medu Vada"),
+    ("idli dosa", "Garam idli ya dosa mangwa do", "Idli Sambar"),
     ("kuch meetha", "kuch meetha chahiye", "Gulab Jamun"),
     ("डोसा", "डोसा chahiye", "Mysore Masala Dosa"),
 ])  # fmt: skip
@@ -192,7 +194,56 @@ def test_every_name_is_checked_not_only_the_first_two(chat, model):
     assert "“chicken biryani” that fits" in text and "panner" not in text and "mysor" not in text
 
 
+@pytest.mark.parametrize("query, message", [
+    ("chicken biryani", "biryani please"), ("chicken biryani", "chiken biryani please"), ("pizza", "one piza please"),
+    ("fries", "get me fries"), ("cola", "ek cola bhejo"),
+])  # fmt: skip
+def test_a_swap_is_said_however_the_model_spelt_it(chat, model, query, message):
+    model.then(search(query=query), ADD, PREVIEW)
+    turn = chat.send(message)
+    assert turn.one("confirm") and NOTE in turn.text
+
+
+def test_a_dish_named_before_our_question_is_checked_too(chat, model):
+    model.then(say("Veg or chicken?"))
+    chat.send("biryani chahiye, order karo")
+    model.then(search(query="chicken biryani"), ADD, PREVIEW)
+    assert "“biryani chicken”" in chat.send("chicken wali").text
+
+
+def test_the_closing_check_keeps_what_it_knew_when_the_tools_fail(chat, model, monkeypatch):
+    tool = genie_turn.Turn.tool
+    checks = []
+
+    async def failing(self, tools, name, arguments, **more):
+        if more.get("traced") is False:
+            checks.append(name)
+            if len(checks) > 1:
+                raise ToolsUnavailable
+        return await tool(self, tools, name, arguments, **more)
+
+    monkeypatch.setattr(genie_turn.Turn, "tool", failing)
+    model.then(search(query="biryani"), search(query="sushi"), ADD, PREVIEW)
+    turn = chat.send("biryani and sushi")
+    assert len(checks) == 2 and "“biryani”" in turn.text and turn.one("confirm") and not turn.errors
+
+
+def test_no_closing_check_starts_late_in_the_turn(chat, model, monkeypatch):
+    monkeypatch.setattr(genie_turn, "MISSING_SECONDS", -1)
+    model.then(search(query="biryani"), ADD, PREVIEW)
+    turn = chat.send("biryani please")
+    assert turn.one("confirm") and turn.text == ""
+
+
 # ---- an empty answer
+
+
+@pytest.mark.parametrize("limits", [{"turn_tool_calls": 1}])
+def test_a_refused_card_is_never_silent(chat, model, monkeypatch):
+    chat.client.patch("/api/profile", json={"address": ""})
+    model.then(ADD, PREVIEW, say(""), say(""))
+    turn = chat.send("lunch please")
+    assert not turn.all("confirm") and "address" in turn.text.lower()
 
 
 def test_an_empty_answer_is_sent_back_once(chat, model):
@@ -236,8 +287,15 @@ def test_a_model_that_stays_silent_after_an_old_card(chat, model):
     ("dosa 300 tak", None, "dosa 300 tak", ("dosa",)),
     ("Spice House 7", None, "Spice House 7 se kuch", ("spice", "house", "7")),
     ("something sweet", None, "something sweet", ()),
-    ("sweet lassi", None, "a sweet lassi", ("sweet", "lassi")),
+    ("sweet lassi", None, "a sweet lassi", ("lassi",)),
     ("veg biryani", None, "veg biryani", ("biryani",)),
+    ("chicken biryani", None, "biryani please", ("biryani",)),
+    ("chicken biryani", None, "chiken biryani please", ("chicken", "biryani")),
+    ("pizza", None, "one piza please", ("pizza",)),
+    ("fried rice", None, "get me fries", ()),
+    ("biryani", None, "biryani nahi chahiye, dosa do", ()),
+    ("pizza", None, "I had pizza yesterday, order something else", ()),
+    ("high protein family dinner", None, "high protein dinner for my family", ()),
     ("डोसा", None, "डोसा", ()),
     (5, ["x"], "lunch", ()),
 ])  # fmt: skip
@@ -260,6 +318,8 @@ def _found(name, cuisine, *dishes):
     (("desserts",), _found("Tadka 1", "Desserts", "Kulfi"), True),
     (("biryani",), {"restaurants": []}, False),
     (("biryani",), _found("Tadka 1", "Biryani", "Chicken Kathi Roll"), False),
+    (("fries",), _found("Tadka 1", "Chinese", "Schezwan Fried Rice"), False),
+    (("cola",), _found("Tadka 1", "Desserts", "Chocolate Brownie"), False),
 ])  # fmt: skip
 def test_what_counts_as_sold(asked, found, sold):
     assert missing.is_sold(asked, found) is sold
@@ -274,6 +334,10 @@ def test_what_counts_as_sold(asked, found, sold):
     ("Here is your chicken biryani, but I couldn't find raita.", False),
     ("Here is your chicken biryani. The other place is closed.", False),
     ("I couldn't find a dosa.", False),
+    ("Chicken biryani isn't on the menu.", True),
+    ("Chicken biryani, unfortunately, isn't available.", True),
+    ("Your chicken biryani is ready to order, I didn't find any allergens.", False),
+    ("Chicken biryani ready hai, mirchi nahi hai.", False),
 ])  # fmt: skip
 def test_what_counts_as_already_said(text, said):
     assert missing.already_said(("chicken", "biryani"), text) is said
@@ -286,6 +350,9 @@ def test_what_counts_as_already_said(text, said):
     (["Masala Dosa"], ("dosa", "house", "41"), ["Dosa House 41"], True),
     (["Idli"], ("spice", "house", "7"), ["Spice House 17"], False),
     (["Aloo Tikki"], ("tikka",), [], False),
+    (["Idli Sambar"], ("idly",), [], True),
+    (["Vada Pav (Combo)"], ("vadapav",), [], True),
+    (["Schezwan Fried Rice"], ("fries",), [], False),
 ])  # fmt: skip
 def test_what_covers_a_request(dishes, asked, places, covered):
     assert missing.covers(dishes, asked, places) is covered

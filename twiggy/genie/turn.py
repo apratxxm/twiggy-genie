@@ -99,6 +99,9 @@ class Turn:
         self.asked_for: list[tuple[str, ...]] = []  # named by the user, and missing from a search
         self.added = False  # a dish went into the cart this turn
         self.in_cart: list[dict] = []  # its lines, after the last change
+        self.words = ""  # what the user said, with the message a question of ours was about
+        self.last_reply = ""
+        self.refusal = ""  # why the last preview was refused
         self.seen: list[str] = []  # dishes a search found within the user's price
 
     # ---- the whole turn
@@ -290,6 +293,12 @@ class Turn:
         profile = await self.db(accounts.get_profile, self.state.user_id)
         past = await self.db(orders.recent_dish_names, self.state.user_id)
         earlier = await self.db(store.messages, self.state, self.settings.history_turns)
+        self.words = self.message
+        if earlier and earlier[-1].role == "assistant":
+            self.last_reply = earlier[-1].content
+            before = next((m.content for m in reversed(earlier) if m.role == "user"), "")
+            if "?" in self.last_reply:  # "Veg or chicken?" "chicken": the dish was named one message ago
+                self.words = f"{before}\n{self.message}"
         allow_cancel = not self.had_card and understand.mentions_cancel(self.message)
         definitions = await tools.definitions(allow_cancel)
         offered = {d["function"]["name"] for d in definitions}
@@ -306,6 +315,8 @@ class Turn:
         await self.tell_missing(tools, profile.city)
         if not self.text.strip() and self.state.pending is None and not ({"cart", "order"} & self.record.keys()):
             self.say(cards.NO_ANSWER)
+        elif not self.text.strip() and self.refusal and self.record.get("card") != "shown":
+            self.say(self.refusal)
 
     async def model_steps(self, tools, messages: list[dict], definitions: list[dict], offered: set[str]) -> None:
         deadline = anyio.current_time() + self.settings.turn_seconds
@@ -360,6 +371,7 @@ class Turn:
                     return  # the card ends the loop; the rest of the batch isn't run
                 if call.name == "preview_order":
                     to_preview = False  # refused, and the model has been told why
+                    self.refusal = result.message
                 elif call.name in ("add_to_cart", "update_cart_item") and result.ok:
                     self.added = self.added or call.name == "add_to_cart"
                     self.in_cart = result.data["items"]
@@ -391,7 +403,7 @@ class Turn:
         cap = self.state.price_cap
         found = [dish for restaurant in result.data["restaurants"] for dish in restaurant["dishes"]]
         self.seen += [dish["name"] for dish in found if cap is None or dish["price"] <= cap]
-        asked = missing.asked_for(arguments, self.message, self.state.avoid_allergens)
+        asked = missing.asked_for(arguments, self.words, self.state.avoid_allergens)
         if not asked or missing.is_sold(asked, result.data):
             return not found
         if not any(set(asked) <= set(earlier) for earlier in self.asked_for):  # "egg rice" after "egg fried rice"
@@ -405,14 +417,17 @@ class Turn:
         gone, checks = [], 0
         dishes, places = ([line[key] for line in self.in_cart] for key in ("name", "restaurant_name"))
         for asked in self.asked_for:
-            if missing.already_said(asked, self.text) or missing.covers(dishes, asked, places):
+            either = missing.either_will_do(asked, self.words)
+            if any(missing.already_said(asked, text) for text in (self.text, self.last_reply)):
                 continue
-            if any(missing.covers([name], asked) for name in self.seen):
+            if missing.covers(dishes, asked, places, either=either):
+                continue
+            if any(missing.covers([name], asked, either=either) for name in self.seen):
                 continue
             if len(gone) == 2 or checks == MISSING_CHECKS or time.monotonic() - self.started > MISSING_SECONDS:
                 break
             checks += 1
-            arguments = {"query": " ".join(asked), "limit": 50}
+            arguments = {"query": missing.to_search(asked), "limit": 50}
             if self.state.price_cap is not None:
                 arguments["max_price"] = self.state.price_cap
             arguments = attach_limits("search_restaurants", arguments, self.state.avoid_allergens, self.state.veg_only)
@@ -429,7 +444,9 @@ class Turn:
     async def preview_by_code(self, tools) -> Result:
         """The card for a cart the model filled but didn't preview."""
         arguments = attach_limits("preview_order", {}, self.state.avoid_allergens, self.state.veg_only)
-        return await self.tool(tools, "preview_order", arguments)
+        result = await self.tool(tools, "preview_order", arguments)
+        self.refusal = "" if result.ok else result.message
+        return result
 
     async def ask_model(self, messages: list[dict], definitions: list[dict], deadline: float):
         """One answer from the model, cut off at the turn's deadline or when the user leaves."""

@@ -146,7 +146,8 @@ def test_the_chat_and_the_profile_read_a_food_the_same_way(word):
     ("soy - milk - egg", {"soy", "dairy", "egg"}), ("soy. milk. egg.", {"soy", "dairy", "egg"}),
     ("peanut\nbutter", {"peanut", "dairy"}), ("almond milk", {"tree_nut", "dairy"}), ("no peanut butter", {"peanut"}),
     ("milk_and_eggs", {"dairy", "egg"}), ("egg\u2013milk\u2014soy", {"egg", "dairy", "soy"}),
-    ("peanut\\milk", {"peanut", "dairy"}),
+    ("peanut\\milk", {"peanut", "dairy"}), ("tree\u2011nut", {"tree_nut"}), ("peanut\u2011milk", {"peanut", "dairy"}),
+    ("shell\u2013fish", {"shellfish"}), ("egg\u2212milk", {"egg", "dairy"}), ("egg \u2015 milk", {"egg", "dairy"}),
 ])  # fmt: skip
 def test_a_list_never_loses_an_allergen(typed, known):
     assert normalise_allergens([typed]) == avoid(*known)

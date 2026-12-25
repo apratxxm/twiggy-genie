@@ -122,15 +122,25 @@ DISH = re.compile(r" (?:bhaji|bhature|biryani|bowl|brownie|burger|chaat|(?<=butt
                   r"vada|wrap)\b")  # fmt: skip
 # Nobody orders a dish right after these, so there it is part of the refusal: "allergic to kiwi, fish curry and nuts".
 STRICT = re.compile(r"all?erg|intoleran|\b(?:eat|eating|have|tolerate|digest|consume|touch)$")
+ALLERGY = re.compile(r"all?erg|intoleran")
+# Two words that can follow "allergic to milk and" without being a food.
+NOT_AN_ALLERGY = set("vegetarian vegan jain hungry diabetic lactose starving also plus".split())
 OR = re.compile(r"\s*(?:,\s*)?(?:\b(?:or|nor|ya)\b|/)")
 MAX_LISTED = 25  # words, so that a long message stays quick to read
 
 
-def _listed_after(text: str, start: int, unknown_too: bool, lookup, strict: bool) -> tuple[list[str], int]:
+def _ends_item(text: str, stop: int) -> bool:
+    """Whether a listed item ends here. "And sesame." does; "and dosa please" is something else, and
+    so is the name of a dish."""
+    word = re.search(r"[a-z_']+$", text[:stop])
+    return bool(re.match(r"\s*(?:$|[,.;!?&/]|(?:and|or|aur|ya|nor)\b)", text[stop:])) and not DISH.match(f" {word.group()}")
+
+
+def _listed_after(text: str, start: int, unknown_too: bool, lookup, strict: bool, allergy: bool) -> tuple[list[str], int]:
     """The foods listed right after a cue, such as "peanuts, soy and milk". Returns where it ends."""
     found: list[str] = []
     first = True
-    known = joined_by_or = False
+    known = joined_by_or = joined = listed_unknown = False
     end = stop = start  # stop: where we are reading, end: after the last food found
     match = LIST_WORD.match(text, LEAD.match(text, start).end())
     for _ in range(MAX_LISTED):
@@ -148,13 +158,16 @@ def _listed_after(text: str, start: int, unknown_too: bool, lookup, strict: bool
             known = True
         elif first and unknown_too:
             found.append(word.removesuffix("s"))
-        if names or first:
+        elif listed_unknown := allergy and joined and _ends_item(text, stop) and word not in NOT_AN_ALLERGY:
+            found.append(word.removesuffix("s"))  # "allergic to mustard and sesame"
+        if names or first or listed_unknown:
             end = stop
         first = False
         while padding := PADDING.match(text, stop):
             stop = padding.end()
         joined_by_or = bool(OR.match(text, stop))
         join = re.compile(JOIN).match(text, stop)
+        joined = bool(join and join.group().strip())
         match = LIST_WORD.match(text, join.end()) if join else None
     return found, end if found else start
 
@@ -182,7 +195,7 @@ def _refused(text: str, lookup=_lookup) -> tuple[list[str], list[tuple[int, int]
         for cue in cues:
             for match in re.finditer(cue, text):
                 strict = bool(STRICT.search(match.group()))
-                names, end = _listed_after(text, match.end(), unknown_too, lookup, strict)
+                names, end = _listed_after(text, match.end(), unknown_too, lookup, strict, bool(ALLERGY.search(match.group())))
                 if names:
                     found += names
                     spans.append((match.start(), end))
@@ -204,8 +217,18 @@ def _ordered(names: list[str]) -> list[str]:
     return sorted(unique, key=lambda name: name not in KNOWN)[:MAX_ALLERGENS]
 
 
+def _one_list(text: str) -> str:
+    """Other ways to write a list become commas: "milk + egg". A dash or a semicolon may also start the
+    order itself ("no peanuts; egg biryani"), so those count only when an allergy is mentioned."""
+    text = re.sub(r"[+|\\•·]", ",", re.sub(r"[\u2010\u2011]", " ", text))
+    if ALLERGY.search(text.lower()) or re.search(r"\bno\s+\w+[\u2012-\u2015\u2212]\w+", text.lower()):
+        text = re.sub(r"[;\u2012-\u2015\u2212]|\.\s*(?=(?:and|also|aur|plus)\b)", ",", text, flags=re.IGNORECASE)
+        text = re.sub(r",(?!\s*and\s+(?:also\s+)?to\b)\s*(?:(?:and|also|aur|plus)\b[\s,]*)+", ", ", text, flags=re.IGNORECASE)
+    return re.sub(r",[\s,]*(?=,)", "", text)
+
+
 def allergens(text: str) -> list[str]:
-    return _ordered(_refused(_normalise(text))[0])
+    return _ordered(_refused(_normalise(_one_list(text)))[0])
 
 
 def merge(old: list[str], new: list[str]) -> list[str]:

@@ -55,7 +55,9 @@ def normalise_allergens(names: list[str]) -> Allergens:
     unverified: set[str] = set()
     for typed in names:
         text = re.sub(r"['\u2019]", "", typed.lower())
-        for part in re.split(r"[,;/&+|\\\n\r.\u2013\u2014]|\s-+\s|\band\b|\bor\b|\baur\b", text.replace("_", " ")):
+        text = re.sub(r"[\u2010\u2011]", "-", text)
+        text = re.sub(r"(\w+)[\u2012-\u2015\u2212](?=(\w+))", _split_dash, text)
+        for part in re.split(r"[,;/&+|\\\n\r.\u2012-\u2015\u2212]|\s-+\s|\band\b|\bor\b|\baur\b", text.replace("_", " ")):
             words = re.sub(r"[-:!?*\"()\[\]]", " ", part).split()
             words = [word for word in words if word not in FILLER]
             if words == ["peanut", "butter"]:  # not dairy. In a longer list, butter may be its own item.
@@ -65,6 +67,11 @@ def normalise_allergens(names: list[str]) -> Allergens:
             if rest:
                 unverified.add(" ".join(rest))
     return Allergens(frozenset(known), frozenset(unverified))
+
+
+def _split_dash(match: re.Match) -> str:
+    """A long dash between two words: "shell\u2013fish" is one name, "egg\u2013milk" is two."""
+    return f"{match[1]} " if _meaning(f"{match[1]} {match[2]}") else f"{match[1]}, "
 
 
 def _read(words: list[str]) -> tuple[set[str], list[str]]:
