@@ -377,7 +377,7 @@ class Turn:
                     messages.append({"role": "assistant", "content": reply.text})
                 messages.append({"role": "user", "content": note})
                 continue
-            sent, results = [], []
+            sent, results, recheck = [], [], False
             for call in reply.tool_calls:
                 if anyio.current_time() >= deadline:
                     raise TurnLimit
@@ -396,8 +396,13 @@ class Turn:
                     continue
                 calls_made += 1
                 arguments = _parse_arguments(call.arguments)
+                if recheck and call.name == "preview_order":  # else the card comes without the dish just questioned
+                    sent.append(json.dumps(arguments or {}, ensure_ascii=False))
+                    results.append({"role": "tool", "tool_call_id": call.id, "content": "Not run: fix the quantity first."})
+                    continue
                 sent.append(json.dumps(arguments or {}, ensure_ascii=False))
                 result = await self.model_call(tools, call, arguments, offered)
+                recheck = recheck or result.code == "CHECK_QUANTITY"
                 if call.name == "preview_order" and result.ok:
                     return  # the card ends the loop; the rest of the batch isn't run
                 if call.name == "preview_order":
@@ -536,9 +541,9 @@ class Turn:
     def too_many(self, name: str, arguments: dict) -> int | None:
         """The user's own number, if the model adds more than that. Asked once a turn, never decided here."""
         sent = arguments.get("quantity", arguments.get("qty"))
-        if name != "add_to_cart" or self.count_checked or not str(sent).isdecimal():
+        if name != "add_to_cart" or self.count_checked or not re.fullmatch(r"[0-9]{1,6}", str(sent)):
             return None
-        said = understand.biggest_count(self.message)
+        said = understand.biggest_count(self.words)
         return said if said and int(sent) > said else None
 
     async def count_llm_call(self) -> None:

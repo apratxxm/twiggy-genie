@@ -399,6 +399,7 @@ def test_a_list_of_refused_meat_never_turns_veg_only_off(text, expected):
 @pytest.mark.parametrize("text, count", [
     ("order 10 paneer biryanis", 10), ("chicken biryani for two", 2), ("2 each for 5 people", 5), ("teen dosa", 3),
     ("under 300", None), ("₹1,200 max", None), ("2 dosas under 1,200", 2), ("bhej do", None), ("a good one", None), ("rated 4.5", None),
+    ("twenty dosas and two coffees", 20), ("das dosa aur teen chai", 10),
 ])  # fmt: skip
 def test_biggest_count(text, count):
     assert understand.biggest_count(text) == count

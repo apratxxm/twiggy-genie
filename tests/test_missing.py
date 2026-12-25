@@ -335,6 +335,25 @@ def test_an_ordinary_count_is_not_questioned(chat, model, message, sent):
     assert len(model.requests) == 2 and turn.all("confirm")[0]["preview"]["items"][0]["quantity"] == sent
 
 
+def test_the_count_from_before_our_question_still_holds(chat, model):
+    model.then(search(query="dosa"), say("1. plain or 2. masala?"))
+    chat.send("order 10 dosas")
+    model.then(_some(10), PREVIEW)
+    assert chat.send("option 2").all("confirm")[0]["preview"]["items"][0]["quantity"] == 10
+
+
+def test_no_card_in_the_batch_whose_count_was_questioned(chat, model):
+    both = say("", ("add_to_cart", {"dish_id": PLAIN, "quantity": 10}), ("preview_order", {}))
+    model.then(both, both)
+    turn = chat.send("2 dosas each for 5 people")
+    assert [c["preview"]["items"][0]["quantity"] for c in turn.all("confirm")] == [10]
+
+
+def test_an_absurd_quantity_does_not_crash_the_turn(chat, model):
+    model.then(_some("9" * 5000), say("Sorry."))
+    assert not chat.send("order 10 dosas").errors
+
+
 def test_an_empty_answer_is_sent_back_once(chat, model):
     model.then(search(query="biryani"), say(""), say("There is no biryani in your city."))
     turn = chat.send("biryani please")

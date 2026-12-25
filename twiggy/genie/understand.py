@@ -356,8 +356,9 @@ DECLINE_FILLER = set("""thanks thank you please pls it that this the order karo 
 yet place mind never i want to leave de rahne dena karna karein sorry ok okay""".split())
 
 
-COUNTS = dict(zip("two three four five six seven eight nine ten eleven twelve dozen teen char paanch".split(),
-                  (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 3, 4, 5)))  # fmt: skip
+COUNTS = dict(zip(("two three four five six seven eight nine ten eleven twelve dozen teen char paanch "
+                   "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty chhe saat aath nau das").split(),
+                  (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 3, 4, 5, *range(13, 21), *range(6, 11))))  # fmt: skip
 
 
 def biggest_count(text: str) -> int | None:
