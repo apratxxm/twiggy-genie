@@ -4,6 +4,11 @@ Order food by talking to an assistant. Twiggy is a small food delivery backend w
 
 Whatever the assistant says, code decides what can be ordered: no dish that breaks your diet or allergies, and no order without a yes to the exact cart you were shown.
 
+<p>
+<img src="docs/images/genie-preview.png" width="390" alt="Genie searches, adds a masala dosa for ₹272 and asks: Place this order for ₹272? The card shows the address, 'No peanut' and the total.">
+<img src="docs/images/genie-ordered.png" width="390" alt="The same chat after pressing Yes: the order is placed, with a link to track it.">
+</p>
+
 - **App:** _added at deploy_
 - **MCP server:** _added at deploy_, path `/mcp`
 - **How it is built:** [ARCHITECTURE.md](ARCHITECTURE.md)

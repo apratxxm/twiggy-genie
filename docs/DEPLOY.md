@@ -123,5 +123,5 @@ Cloud Run [streams responses](https://docs.cloud.google.com/run/docs/triggering/
 
 ## Not checked yet
 
-- That `npm` is available while Vercel builds a Python project. The [build image](https://vercel.com/docs/builds/build-image) has Node, but the page does not say this. Check the first build with `web/` in it.
+- That Vercel's first build makes the web app. Its docs say a FastAPI project's `buildCommand` is run and that the [build image](https://vercel.com/docs/builds/build-image) has Node, but they don't mention `npm`, or whether files made during the build are packed with the function. `includeFiles` in `vercel.json` asks for them. If `/` shows no page after the first deploy, look here.
 - That Vercel signup asks for no card on the Hobby plan.
