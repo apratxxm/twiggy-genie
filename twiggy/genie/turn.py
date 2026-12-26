@@ -67,6 +67,8 @@ NOT_DONE = (
     "If they only asked a question, add nothing and say that nothing was added. "
     "If they asked you to order, add that dish now if it keeps every limit, then call preview_order.)"
 )
+# A letter in any script, or a price. A small model once answered just "0".
+SAYS_SOMETHING = re.compile(r"[^\W\d_]|₹")
 SAID_NOTHING = (
     "(App note: your answer was empty, so the user sees nothing. Say in plain words what you found or what "
     "isn't available, and what they could have instead.)"
@@ -341,9 +343,10 @@ class Turn:
             raise
         await self.tell_missing(tools, profile.city)
         self.correct_claim()
-        if not self.text.strip() and self.state.pending is None and not ({"cart", "order"} & self.record.keys()):
-            self.say(cards.NO_ANSWER)
-        elif not self.text.strip() and self.refusal and self.record.get("card") != "shown":
+        silent = not SAYS_SOMETHING.search(self.text)
+        if silent and self.state.pending is None and not ({"cart", "order"} & self.record.keys()):
+            self.say(f"\n{cards.NO_ANSWER}" if self.text.strip() else cards.NO_ANSWER)
+        elif silent and self.refusal and self.record.get("card") != "shown":
             self.say(self.refusal)
 
     async def model_steps(self, tools, messages: list[dict], definitions: list[dict], offered: set[str]) -> None:
@@ -369,7 +372,7 @@ class Turn:
                     reminded, note = True, CARRY_ON
                 elif not reminded and not out_of_calls and self.claimed:
                     reminded, note = True, NOT_DONE
-                elif not reminded and not self.text.strip():
+                elif not reminded and not SAYS_SOMETHING.search(self.text):
                     reminded, note = True, SAID_NOTHING
                 else:
                     return

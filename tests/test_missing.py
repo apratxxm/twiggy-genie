@@ -361,6 +361,20 @@ def test_an_empty_answer_is_sent_back_once(chat, model):
     assert model.bodies[-1]["messages"][-1] == {"role": "user", "content": genie_turn.SAID_NOTHING}
 
 
+@pytest.mark.parametrize("nothing", ["0", "...", "[] "])
+def test_an_answer_without_words_counts_as_empty(chat, model, nothing):
+    model.then(say(nothing), say("There is no biryani in your city."))
+    assert chat.send("biryani please").text == f"{nothing}\nThere is no biryani in your city."
+    model.then(say(nothing), say(nothing))
+    assert chat.send("what is there to eat").text.endswith(cards.NO_ANSWER)
+
+
+@pytest.mark.parametrize("short", ["हाँ", "₹228", "ok"])
+def test_a_short_answer_is_still_an_answer(chat, model, short):
+    model.then(say(short))
+    assert chat.send("is that all").text == short
+
+
 def test_a_model_that_stays_silent_never_leaves_an_empty_reply(chat, model):
     model.then(search(query="biryani"), say(""), say(" "))
     assert NOTE in chat.send("biryani please").text and len(model.requests) == 3
