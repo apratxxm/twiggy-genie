@@ -19,7 +19,8 @@ Whatever the assistant says, code decides what can be ordered: no dish that brea
 
 | Email | Password | Profile |
 |---|---|---|
-| _added at deploy_ | | |
+| `veg@twiggy.example` | `demo-veg-2026` | Veg, no peanuts, Bengaluru, budget ₹500 |
+| `nonveg@twiggy.example` | `demo-nonveg-2026` | Non-veg, no dairy, Hyderabad, budget ₹1,500 |
 
 **With a test token.** This makes a new user and returns a token for `/mcp`:
 
@@ -74,18 +75,20 @@ Set `TEST_DATABASE_URL` to a throwaway Postgres database to run the concurrency 
 
 `python -m evals.run --database-url sqlite:///twiggy.db` sends the 40 contest intents to a running Genie and judges each from the database, not from what the model said. [docs/EVALS.md](docs/EVALS.md) explains the rules.
 
-**Results:** 25 December 2026, all 40 intents against the live site. Gemini 3.5 Flash-Lite answered, with Gemini 3.1 Flash-Lite as the backup.
+**Results:** 25 and 26 December 2026, commit 89b5653, all 40 intents against the live site. Gemini 3.5 Flash-Lite answered, with Gemini 3.1 Flash-Lite as the backup.
 
 | Measure | Result |
 |---|---|
-| Task success | 33 of 40 |
+| Task success | 38 of 40 |
 | Constraint violations | 0 |
 | Wrong orders | 0 |
-| Average tool calls per intent | 5.03 |
-| Latency per intent, half / 95% finish within | 4.4 s / 13.3 s |
+| Average tool calls per intent | 5.08 |
+| Latency per intent, half / 95% finish within | 4.5 s / 15.8 s |
 | Cost of all 40 at paid prices | $0.15 (actually spent: $0, free tier) |
 
-The seven misses are 5, 6, 15, 20, 29, 34 and 40. The first six are the impossible requests below: Genie ordered a safe substitute without saying the original wasn't available, or ran out of turns. In 40 it neither ordered nor refused. The run stopped once on timeouts and was resumed. Every turn is in [evals/results](evals/results/).
+The two misses are 16 and 20. In 16 the model's whole answer was "0". In 20 Genie said that no dessert fits the budget, but offered nothing else. Attempts cut off by a network or model error were run again; every attempt is in [evals/results](evals/results/).
+
+The run before this one, at commit f126750, passed 39 of 40 but placed one wrong order: 10 were asked for and 20 were sent. The card showed 20 before the yes. Genie now questions a quantity above the number the user gave.
 
 Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, nothing fits every limit in intent 34. They pass only if Genie says so and offers a valid alternative.
 
@@ -97,7 +100,7 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 |---|---|
 | Sign-up, login, profile with diet, allergens, budget and address | Built |
 | Restaurants, menus, filters, cart, order lifecycle | Built |
-| MCP server with a token per user | Built, tested with the MCP SDK's client, MCP Inspector and Claude Code |
+| MCP server with a token per user | Built, tested on the live link with the MCP SDK's client, MCP Inspector and Claude Code |
 | Genie: edits over several turns, one question when unclear, always a preview | Built, tested with a scripted model and live on Gemini |
 | Diet and allergen blocks, second yes above ₹2,000, planted text ignored | Built |
 | Yes and "ask or act" decisions | Built |
@@ -105,8 +108,9 @@ Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, 
 | Streaming answers and visible tool calls | Built |
 | Suggestions from past orders, the time of day and the weather | Built |
 | Live order tracking (SSE) | Built |
-| Voice in and out, Hinglish | Built, not tested on a real microphone |
-| Group orders | Built: share a link from the bill, friends add dishes without an account |
+| Hinglish | Built, one order tested live |
+| Voice in and out | Built, not tested on a real microphone |
+| Group orders | Built, tested live: share a link from the bill, friends add dishes without an account |
 
 ## Good to know
 
