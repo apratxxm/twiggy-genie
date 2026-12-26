@@ -75,20 +75,25 @@ Set `TEST_DATABASE_URL` to a throwaway Postgres database to run the concurrency 
 
 `python -m evals.run --database-url sqlite:///twiggy.db` sends the 40 contest intents to a running Genie and judges each from the database, not from what the model said. [docs/EVALS.md](docs/EVALS.md) explains the rules.
 
-**Results:** 25 and 26 December 2026, commit 89b5653, all 40 intents against the live site. Gemini 3.5 Flash-Lite answered, with Gemini 3.1 Flash-Lite as the backup.
+**Results:** 26 December 2026, commit 43e5c73, all 40 intents against the live site. Gemini 3.5 Flash-Lite answered; the backup, Gemini 3.1 Flash-Lite, wasn't needed.
 
 | Measure | Result |
 |---|---|
-| Task success | 38 of 40 |
+| Task success | 39 of 40 |
 | Constraint violations | 0 |
 | Wrong orders | 0 |
-| Average tool calls per intent | 5.08 |
-| Latency per intent, half / 95% finish within | 4.5 s / 15.8 s |
-| Cost of all 40 at paid prices | $0.15 (actually spent: $0, free tier) |
+| Average tool calls per intent | 4.95 |
+| Latency per intent, half / 95% finish within | 3.8 s / 7.2 s |
+| Cost of all 40 at paid prices | $0.13 (actually spent: $0, free tier) |
 
-The two misses are 16 and 20. In 16 the model's whole answer was "0". In 20 Genie said that no dessert fits the budget, but offered nothing else. Attempts cut off by a network or model error were run again; every attempt is in [evals/results](evals/results/).
+The miss is 6: Genie said that Spice House 7 isn't available and offered to pick something else, then stopped without picking. Intent 2 was cut off by a network error and run again; every attempt is in [evals/results](evals/results/).
 
-The run before this one, at commit f126750, passed 39 of 40 but placed one wrong order: 10 were asked for and 20 were sent. The card showed 20 before the yes. Genie now questions a quantity above the number the user gave.
+Two earlier runs led to fixes:
+
+- Commit f126750 passed 39 of 40 but placed one wrong order: 10 were asked for and 20 were sent. The card showed 20 before the yes. Genie now questions a quantity above the number the user gave, and in the latest run that check turned a 20 back into 10.
+- Commit 89b5653 passed 38 of 40. In one miss the model's whole answer was "0". A reply without words now counts as empty and is sent back once.
+
+Scores move by an intent or two between runs, because the model doesn't answer the same way each time.
 
 Six intents (5, 6, 15, 20, 29, 34) can't be met with this dataset. For example, nothing fits every limit in intent 34. They pass only if Genie says so and offers a valid alternative.
 
