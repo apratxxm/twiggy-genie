@@ -369,10 +369,18 @@ def test_an_answer_without_words_counts_as_empty(chat, model, nothing):
     assert chat.send("what is there to eat").text.endswith(cards.NO_ANSWER)
 
 
-@pytest.mark.parametrize("short", ["हाँ", "₹228", "ok"])
+@pytest.mark.parametrize("short", ["हाँ", "₹228", "ok", "👍", "✅"])
 def test_a_short_answer_is_still_an_answer(chat, model, short):
     model.then(say(short))
     assert chat.send("is that all").text == short
+
+
+@pytest.mark.parametrize("nothing, start", [("", ""), ("0", "0\n0\n")])
+def test_a_refused_card_is_explained_when_the_model_says_nothing(chat, model, nothing, start):
+    model.then(PREVIEW, say(nothing), say(nothing))
+    text = chat.send("order it").text
+    assert text.startswith(start) and "cart is empty" in text.lower()
+    assert cards.NO_ANSWER not in text
 
 
 def test_a_model_that_stays_silent_never_leaves_an_empty_reply(chat, model):
